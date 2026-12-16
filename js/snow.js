@@ -43,7 +43,16 @@
   function frame(ts) {
     if (!running) return;
     var dt = last ? Math.min((ts - last) / 1000, 0.05) : 0.016; last = ts;
-    ctx.clearRect(0, 0, W, H);
+    // Fully clear the canvas every frame. We reset to the identity transform and
+    // clear the ENTIRE device-pixel buffer (canvas.width/height), then restore the
+    // DPR transform. clearRect(0,0,W,H) under the scaled transform could leave a
+    // residual when W/H (CSS px) and the buffer size drift apart — which is exactly
+    // what happened inside the iOS WKWebView: a single flake's sine-drift path was
+    // left behind as a thin wavy white line down the screen. Clearing the raw buffer
+    // is immune to any transform/size mismatch, so no trail can ever accumulate.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     for (var i = 0; i < flakes.length; i++) {
       var f = flakes[i];
       f.y += f.vy * dt;

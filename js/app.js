@@ -9,11 +9,11 @@
 
   let token = localStorage.getItem(TOKEN_KEY) || null;
   let user = null;
-  let cfg = { price_monthly: "$19.99", price_yearly: "$125", price_quarterly: "$50",
+  let cfg = { price_monthly: "$19.99", price_yearly: "$99",
               price_monthly_compare: "$25",
-              price_monthly_usd: 19.99, price_yearly_usd: 125, price_quarterly_usd: 50,
-              price_monthly_compare_usd: 25,
-              stripe_configured: false, images_enabled: false, trial_days: 0 };
+              price_monthly_usd: 19.99, price_yearly_usd: 99,
+              price_monthly_compare_usd: 25, trial_days: 3,
+              stripe_configured: false, images_enabled: false };
   let billingInterval = "monthly";
 
   /* ---------- api ---------- */
@@ -141,14 +141,9 @@
   function updateGateForVerification() {
     const note = $("#sgNote"), btn = $("#sgCheckout");
     if (!btn) return;
-    const eligible = (!user) || (user.trial_eligible !== false);
     if (user && user.needs_verification) {
-      note && (note.textContent = eligible
-        ? "Verify your email first, then start your free trial."
-        : "Verify your email first to continue.");
+      note && (note.textContent = "Verify your email first to continue.");
     } else {
-      // Defer to applyPricing so the trial-vs-paid copy stays eligibility-aware
-      // (a user who already used their trial must not be re-promised a free one).
       applyPricing();
     }
   }
@@ -205,10 +200,9 @@
   // YEARLY_PRICE_USD — the same value Stripe's Price is minted from). Never a
   // hardcoded pixel constant.
   function planValue(interval) {
-    // Pixel value only (analytics, not billing). Plans: yearly ($125), quarterly
-    // ($50/3mo), monthly ($19.99). Unknown intervals fall back to the monthly price.
-    if (interval === "yearly") return cfg.price_yearly_usd || 125;
-    if (interval === "quarterly") return cfg.price_quarterly_usd || 50;
+    // Pixel value only (analytics, not billing). Plans: yearly ($99), monthly
+    // ($19.99). Unknown intervals fall back to the monthly price.
+    if (interval === "yearly") return cfg.price_yearly_usd || 99;
     return cfg.price_monthly_usd || 19.99;
   }
   // Fire the Meta 'Purchase' event — ONLY from a confirmed, paid activation.
@@ -292,24 +286,27 @@
   // Values come from /api/config (the backend single source of truth); the
   // literals here are only fallbacks used until that request returns.
   function applyPricing() {
-    const y   = cfg.price_yearly || "$125";
-    const q   = cfg.price_quarterly || "$50";               // 3-month plan
+    const y   = cfg.price_yearly || "$99";
     const m   = cfg.price_monthly || "$19.99";              // emphasized price
     const cmp = cfg.price_monthly_compare || "$25";         // struck-through "was" price
-    // Homepage pricing: THREE cards shown at once (no toggle). Populate each from the
-    // single pricing source. (The legacy single-card #priceAmt/#pricePer/#priceNote
-    // elements were removed; their guarded setters below simply no-op.)
+    const trialDays = Number(cfg.trial_days || 0);
+    const hasTrial  = trialDays > 0;
+    // A standard checkout offers the 3-day free trial; a won Lucky Wheel promo does
+    // NOT (it charges the first period immediately). When a wheel offer is active the
+    // trial copy is suppressed so we never advertise an offer the backend won't grant.
+    const wheelActive = !!readWheelRedemption();
+    const showTrial = hasTrial && !wheelActive;
+    const trialPrefix = showTrial ? (trialDays + "-day free trial, then ") : "";
+    // Homepage pricing: TWO cards (Monthly, Yearly). Populate each from the single
+    // pricing source. (Quarterly is retired — its card/setters are removed.)
     const _set = (id, t) => { const el = $("#" + id); if (el) el.textContent = t; };
     _set("pmCompare", cmp); _set("pmAmt", m); _set("pmPer", "/month");
-    _set("pmNote", "Billed monthly · cancel anytime");
-    _set("pqAmt", q); _set("pqPer", "/3 months");
-    _set("pqNote", "Billed every 3 months · cancel anytime");
+    _set("pmNote", showTrial ? (trialDays + " days free · then " + m + "/month") : "Billed monthly · cancel anytime");
     _set("pyAmt", y); _set("pyPer", "/year");
-    _set("pyNote", "Billed yearly · best value");
-    const amt = billingInterval === "monthly" ? m : (billingInterval === "quarterly" ? q : y);
-    const per = billingInterval === "monthly" ? "/month" : (billingInterval === "quarterly" ? "/3 months" : "/year");
-    const note = billingInterval === "monthly" ? "Billed monthly · cancel anytime"
-      : (billingInterval === "quarterly" ? "Billed every 3 months · cancel anytime" : "Billed yearly · best value");
+    _set("pyNote", showTrial ? (trialDays + " days free · then " + y + "/year") : "Billed yearly · best value");
+    const amt = billingInterval === "monthly" ? m : y;
+    const per = billingInterval === "monthly" ? "/month" : "/year";
+    const note = billingInterval === "monthly" ? "Billed monthly · cancel anytime" : "Billed yearly · best value";
     $("#priceAmt") && ($("#priceAmt").textContent = amt);
     $("#pricePer") && ($("#pricePer").textContent = per);
     $("#priceNote") && ($("#priceNote").textContent = note);
@@ -322,7 +319,6 @@
     // "$25 $19.99" in every monthly toggle (paywall / subscription gate / upgrade).
     const monthlyHTML = "<s>" + cmp + "</s> " + m;
     ["upMonthly", "pwMonthly", "sgMonthly"].forEach((id) => { const el = $("#" + id); if (el) el.innerHTML = monthlyHTML; });
-    // (Time-limited "until August 5" promo labels were removed from the markup.)
     // Yearly savings %, computed from the single pricing source so it's never stale.
     if (cfg.price_monthly_usd && cfg.price_yearly_usd) {
       const pct = Math.round((1 - cfg.price_yearly_usd / (cfg.price_monthly_usd * 12)) * 100);
@@ -331,62 +327,35 @@
     $("#upYearly") && ($("#upYearly").textContent = y);
     $("#pwYearly") && ($("#pwYearly").textContent = y);
     $("#sgYearly") && ($("#sgYearly").textContent = y);
-    // 3-month plan label in any toggle that offers it.
-    ["upQuarterly", "pwQuarterly", "sgQuarterly"].forEach((id) => { const el = $("#" + id); if (el) el.textContent = q; });
-    // Trial copy is shown ONLY to trial-eligible visitors. A logged-in user whom
-    // the backend will charge immediately (already used a trial, or ever
-    // subscribed) must NEVER be promised a free trial. Logged-out visitors are
-    // treated as eligible (brand-new). Source of truth: user.trial_eligible from
-    // /api/me (auth.trial_eligible ↔ billing.create_checkout enforce the same rule).
-    // ALSO suppress the trial for a Lucky-Wheel participant: a stored won offer makes
-    // checkout take the promo (no-trial) path at the backend, so promising "3 DAYS
-    // FREE" here would be misleading. Backend stays the source of truth — this only
-    // keeps the UI honest; it cannot grant a trial the backend would withhold.
-    const wheelParticipant = !!readWheelRedemption();
-    const trialOffer = !wheelParticipant && ((!user) || (user.trial_eligible !== false));
-    const paidLabel = (billingInterval === "yearly")
-      ? ("Subscribe — " + y + "/year")
-      : (billingInterval === "quarterly"
-          ? ("Subscribe — " + q + "/3 months")
-          : ("Subscribe — " + m + "/month"));
-    const trialNote = "Your subscription starts with 3 free days. After that, your selected plan renews automatically at the displayed price unless you cancel before the trial ends.";
-    const paidNote  = "You've already used your free trial, so your plan starts today at the price shown. Cancel anytime.";
-    if (trialOffer) {
-      $("#paywallTrial") && ($("#paywallTrial").style.display = "", $("#paywallTrial").textContent = "3 DAYS FREE");
-      $("#paywallTitle") && ($("#paywallTitle").textContent = "Start your 3-day free trial");
-      $("#paywallCheckout") && ($("#paywallCheckout").textContent = "Start My 3-Day Free Trial →");
-      $("#paywallNote") && ($("#paywallNote").textContent = trialNote);
-      $("#ubTitle") && ($("#ubTitle").textContent = "Start your 3-day free trial");
-      $("#checkoutBtn") && ($("#checkoutBtn").textContent = "Start My 3-Day Free Trial →");
-      $("#sgTitle") && ($("#sgTitle").textContent = "Choose your plan and start your free trial");
-      $("#sgCheckout") && ($("#sgCheckout").textContent = "Start My 3-Day Free Trial →");
-      $("#sgNote") && ($("#sgNote").textContent = trialNote);
-      $$(".trial-pill, .trial-line").forEach((el) => (el.style.display = ""));
-      // Homepage three cards — eligible visitor sees the free-trial CTA on each.
-      _set("pmBtn", "Start your 3-day free trial");
-      _set("pqBtn", "Start your 3-day free trial");
-      _set("pyBtn", "Start your 3-day free trial");
-    } else {
-      $("#paywallTrial") && ($("#paywallTrial").style.display = "none");
-      $("#paywallTitle") && ($("#paywallTitle").textContent = "Subscribe to Caloria Premium");
-      $("#paywallCheckout") && ($("#paywallCheckout").textContent = paidLabel);
-      $("#paywallNote") && ($("#paywallNote").textContent = paidNote);
-      $("#ubTitle") && ($("#ubTitle").textContent = "Subscribe to Caloria Premium");
-      $("#checkoutBtn") && ($("#checkoutBtn").textContent = paidLabel);
-      $("#sgTitle") && ($("#sgTitle").textContent = "Subscribe to Caloria Premium");
-      $("#sgCheckout") && ($("#sgCheckout").textContent = paidLabel);
-      $("#sgNote") && ($("#sgNote").textContent = paidNote);
-      $$(".trial-pill, .trial-line").forEach((el) => (el.style.display = "none"));
-      // Homepage three cards — ineligible visitor sees immediate-payment CTA per plan.
-      _set("pmBtn", "Subscribe — " + m + "/month");
-      _set("pqBtn", "Subscribe — " + q + "/3 months");
-      _set("pyBtn", "Subscribe — " + y + "/year");
-    }
+    // Standard plans carry the 3-day free trial (unless a wheel promo is active).
+    const planPer   = (billingInterval === "yearly") ? "/year" : "/month";
+    const planAmt   = (billingInterval === "yearly") ? y : m;
+    const paidLabel = showTrial
+      ? ("Start " + trialDays + "-day free trial")
+      : ("Subscribe — " + planAmt + planPer);
+    const cleanNote = showTrial
+      ? (trialDays + " days free, then " + planAmt + planPer + ". Cancel anytime.")
+      : "Your subscription starts today at the price shown and renews automatically. Cancel anytime.";
+    $("#paywallTrial") && ($("#paywallTrial").style.display = showTrial ? "" : "none");
+    $("#paywallTitle") && ($("#paywallTitle").textContent = showTrial ? "Start your 3-day free trial" : "Subscribe to Caloria Premium");
+    $("#paywallCheckout") && ($("#paywallCheckout").textContent = paidLabel);
+    $("#paywallNote") && ($("#paywallNote").textContent = cleanNote);
+    $("#ubTitle") && ($("#ubTitle").textContent = showTrial ? "Start your 3-day free trial" : "Subscribe to Caloria Premium");
+    $("#checkoutBtn") && ($("#checkoutBtn").textContent = paidLabel);
+    $("#sgTitle") && ($("#sgTitle").textContent = showTrial ? "Start your 3-day free trial" : "Subscribe to Caloria Premium");
+    $("#sgCheckout") && ($("#sgCheckout").textContent = paidLabel);
+    $("#sgNote") && ($("#sgNote").textContent = cleanNote);
+    $$(".trial-pill, .trial-line").forEach((el) => (el.style.display = showTrial ? "" : "none"));
+    $$(".trial-pill").forEach((el) => (el.textContent = trialDays + " days free"));
+    // Homepage two plan cards — CTA per plan (trial or immediate subscribe).
+    _set("pmBtn", showTrial ? ("Start " + trialDays + "-day free trial") : ("Subscribe — " + m + "/month"));
+    _set("pyBtn", showTrial ? ("Start " + trialDays + "-day free trial") : ("Subscribe — " + y + "/year"));
   }
 
   // The Caloria Starter entry plan is RETIRED — it is no longer offered anywhere in
-  // the customer-facing experience. Standard pricing is $19.99/mo, $50/3mo and
-  // $125/yr (plus Lucky Wheel promo discounts). (Existing Starter subscribers keep
+  // the customer-facing experience. Standard pricing is $19.99/mo and $99/yr (each
+  // with a 3-day free trial; plus Lucky Wheel promo first-period discounts: $12
+  // first month, $49.99 first year). (Existing Starter subscribers keep
   // their access + "Starter" account label via their own plan flag; nothing here
   // affects that or their billing.)
 
@@ -431,8 +400,8 @@
     // The Lucky Wheel (js/wheel.js) is now the new-visitor popup, so this legacy
     // 3-second popup no longer auto-opens. The markup + wiring are kept dormant
     // (nothing triggers ecShow) so it can be re-enabled by a one-line change if the
-    // wheel is ever turned off. The regular 3-day trial is still reachable through
-    // the normal pricing / subscription-gate flow.
+    // wheel is ever turned off. Regular membership is reachable through the normal
+    // pricing / subscription-gate flow.
     // setTimeout(ecShow, 3000);   // disabled — replaced by the Lucky Wheel popup
   }
 
@@ -454,10 +423,10 @@
     );
   });
 
-  // Homepage pricing cards (no toggle): each "Subscribe / Start trial" button sets
-  // the chosen interval before the data-auth="signup" handler opens the join flow,
-  // so the plan the visitor clicked carries through to checkout. Backend remains the
-  // source of truth for trial eligibility and for the Lucky-Wheel no-trial rule.
+  // Homepage pricing cards (no toggle): each "Subscribe" button sets the chosen
+  // interval before the data-auth="signup" handler opens the join flow, so the plan
+  // the visitor clicked carries through to checkout. The backend remains the source
+  // of truth for pricing and for the Lucky-Wheel discount.
   $$(".pp-plan-btn").forEach((b) =>
     b.addEventListener("click", () => { billingInterval = b.dataset.interval || billingInterval; })
   );
@@ -1218,7 +1187,7 @@
         </div>
       </div>
       <button type="button" id="obJoinBtn" class="btn btn-glow btn-block btn-lg ob-join-cta">JOIN CALORIA CLUB</button>
-      <p class="ob-join-note">${readWheelRedemption() ? "Claim your exclusive offer and unlock your personalized wellness journey." : "Unlock your personalized wellness journey and start your 3-day free trial."}</p>
+      <p class="ob-join-note">${readWheelRedemption() ? "Claim your exclusive offer and unlock your personalized wellness journey." : "Unlock your personalized wellness journey and join Caloria Club."}</p>
       <p class="ob-unlock-head">Everything you unlock when you join 👇</p>
       <div class="ob-unlock">
         ${unlocks.map(([e, title, sub]) => `
@@ -1395,39 +1364,32 @@
     // without scrolling); the bottom nav button is hidden to avoid two CTAs.
     const next = $("#obNext"); next.classList.add("hidden");
     const join = $("#obJoinBtn");
-    // After the results, show the dedicated 3-day free-trial offer screen BEFORE
-    // handing off to sign-up — so every finisher is presented the trial, even if
-    // they never saw the 3-second popup. (The real trial is applied later by the
-    // Stripe checkout: subscription_data[trial_period_days], eligibility-gated.)
+    // After the results, show the membership offer screen BEFORE handing off to
+    // sign-up — so every finisher is presented the $19.99/month offer (charged
+    // immediately at Stripe checkout; the free trial has been removed).
     if (join) join.addEventListener("click", () => { obPhase = "membership"; persistOb(); obShow(); });
   }
 
   function renderMembershipScreen() {
-    // Eligibility-aware: a brand-new (logged-out) finisher is always offered the
-    // 3-day free trial; a known user who already used it sees the paid copy, so we
-    // never promise a free trial the backend would refuse at checkout.
+    // Free trial removed — the regular finisher sees the $19.99/month membership
+    // offer (charged immediately). Lucky-Wheel winners still see their won offer.
     const wheelO = readWheelRedemption();
-    const trialOffer = !wheelO && ((!user) || (user.trial_eligible !== false));
-    $("#obStepBadge").textContent = wheelO ? "Your offer 🎀"
-      : (trialOffer ? "3 days free ✨" : "Caloria Club");
+    $("#obStepBadge").textContent = wheelO ? "Your offer 🎀" : "Caloria Club";
     $("#obBar").style.width = "100%";
     $("#obBack").style.visibility = "visible";
     $("#obStep").innerHTML = renderMembershipOffer();
     const next = $("#obNext");
-    // The results screen hides obNext (its CTA is in-content); the trial/offer uses
-    // the footer button as its primary CTA, so make sure it's visible again.
+    // The results screen hides obNext (its CTA is in-content); the offer uses the
+    // footer button as its primary CTA, so make sure it's visible again.
     next.classList.remove("hidden");
-    next.textContent = wheelO ? "Claim my offer →"
-      : (trialOffer ? "Start My 3-Day Free Trial →" : "Join Caloria Club 💗");
+    next.textContent = wheelO ? "Claim my offer →" : "Join Caloria Club 💗";
     next.disabled = false;
   }
   function renderMembershipOffer() {
-    // Dedicated 3-day free-trial offer shown right after onboarding. Trial copy is
-    // eligibility-aware (mirrors applyPricing + billing.create_checkout) and the
-    // price comes from /api/config — the single pricing source. Features limited to
-    // what membership actually delivers — no fake urgency.
+    // Regular membership offer shown right after onboarding — the free trial was
+    // removed, so it is a $19.99/month subscription charged immediately. Lucky-Wheel
+    // winners see their won promo instead. Price comes from /api/config.
     const wheelO = readWheelRedemption();
-    const trialOffer = !wheelO && ((!user) || (user.trial_eligible !== false));
     const price = (cfg && cfg.price_monthly) || "$19.99";
     const feats = [
       ["🍽️", "Personalized nutrition & meal plans", "Built around your calorie & macro targets."],
@@ -1440,24 +1402,18 @@
     let head, foot;
     if (wheelO) {
       // Lucky Wheel winner — show the exact won offer (promo price → regular
-      // renewal, no free trial). Prices/terms come from the backend spin response.
+      // renewal). Prices/terms come from the backend spin response.
       head = `
       <span class="pill pill-aqua ob-ready">🎀 Your exclusive offer</span>
       <h3 class="ob-title">${esc(wheelO.promo_price || "")} ${esc(wheelO.offer_label || "")}</h3>
       <p class="ob-sub"><s>${esc(wheelO.regular_price || "")}</s> <b>${esc(wheelO.promo_price || "")}</b> — ${esc(wheelO.renewal_terms || "Cancel anytime.")}</p>`;
       foot = `<p class="ob-sub ob-unlock-foot">Create your account on the next step to claim it 💗</p>`;
-    } else if (trialOffer) {
-      head = `
-      <span class="pill pill-aqua trial-pill ob-ready">3 DAYS FREE</span>
-      <h3 class="ob-title">Start your 3-day free trial</h3>
-      <p class="ob-sub">Get full Premium access free for 3 days. After that it's ${esc(price)}/month — cancel anytime before your trial ends and you won't be charged.</p>`;
-      foot = `<p class="ob-sub ob-unlock-foot">No payment today — your 3 free days start now. Cancel anytime 💗</p>`;
     } else {
       head = `
-      <span class="pill pill-aqua ob-ready">Your transformation starts here</span>
+      <span class="pill pill-aqua ob-ready">Caloria Club Premium</span>
       <h3 class="ob-title">Join Caloria Club</h3>
-      <p class="ob-sub">Turn your personalized plan into daily progress.</p>`;
-      foot = `<p class="ob-sub ob-unlock-foot">Choose your plan on the next step. Cancel anytime 💗</p>`;
+      <p class="ob-sub">Full Premium access for <b>${esc(price)}/month</b> — billed today, cancel anytime.</p>`;
+      foot = `<p class="ob-sub ob-unlock-foot">Create your account on the next step to get started 💗</p>`;
     }
     return `
       ${head}
@@ -1470,8 +1426,7 @@
   }
 
   // Phase 1b bridge: hand off to the EXISTING account + checkout flow with the
-  // captured email prefilled. (Phase 2/3 will replace this with lead-based Stripe
-  // Checkout + a 3-day trial + account-creation-after-payment.)
+  // captured email prefilled.
   function startMembership() {
     persistOb();
     if (token) { route(); return; }
@@ -2722,7 +2677,16 @@
     applyPricing();
     paywall.classList.add("show");
   }
-  function closePaywall() { paywall.classList.remove("show"); }
+  function closePaywall() {
+    paywall.classList.remove("show");
+    // Unified model: a logged-in, non-subscribed user dismissing the STANDARD paywall
+    // arms the Lucky Wheel (retention offer). Record it on the account (survives
+    // reinstall / another device) and notify the wheel module to re-check its gate.
+    if (token && !hasAccess()) {
+      api("/api/app/paywall-dismissed", { method: "POST", body: {} }).catch(() => {});
+      try { document.dispatchEvent(new CustomEvent("caloria:paywall-dismissed")); } catch (_) {}
+    }
+  }
   $("#paywallClose").addEventListener("click", closePaywall);
   paywall.addEventListener("click", (e) => { if (e.target === paywall) closePaywall(); });
   $("#paywallCheckout").addEventListener("click", (e) => startCheckout(e.currentTarget));

@@ -20,10 +20,15 @@
 
   function $(id) { return document.getElementById(id); }
 
+  function authToken() { try { return localStorage.getItem(TOKEN_KEY) || null; } catch (_) { return null; } }
+
   function api(path, body) {
+    var headers = { "Content-Type": "application/json" };
+    var tok = authToken();
+    if (tok) headers.Authorization = "Bearer " + tok;   // account-bound gating/spin
     return fetch(API + path, {
       method: body ? "POST" : "GET",
-      headers: { "Content-Type": "application/json" },
+      headers: headers,
       body: body ? JSON.stringify(body) : undefined,
     }).then(function (r) {
       return r.json().then(function (j) {
@@ -58,7 +63,7 @@
 
   /* ---- wheel geometry (SVG, 3 sectors) ---- */
   var COLORS = ["#ff8fbd", "#ffd4e6", "#ff6fa8"];   // powder-pink palette
-  var SHORT  = { yearly: "YEARLY −60%", quarterly: "3-MONTH −50%", monthly: "$12 1ST MONTH" };
+  var SHORT  = { yearly: "$49.99 1ST YEAR", monthly: "$12.99 1ST MONTH" };
   var ORDER  = [];
 
   function polar(cx, cy, r, deg) { var a = (deg - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; }
@@ -131,7 +136,6 @@
 
   var OFFER_LABEL = {
     yearly: "for your first year",
-    quarterly: "for your first 3 months",
     monthly: "for your first month",
   };
 
@@ -139,10 +143,8 @@
     // Headings are fixed promo copy per spec; prices come from the backend offer
     // (single source of truth), so nothing is hardcoded that could drift.
     var heads = {
-      yearly:    { h: "OMG! YOU WON! 🎀", sub: "60% OFF YOUR YEARLY MEMBERSHIP",
+      yearly:    { h: "OMG! YOU WON! 🎀", sub: "YOUR FIRST YEAR OF CALORIA CLUB",
                    was: offer.regular_price + "/year", now: "ONLY " + offer.promo_price + "/YEAR" },
-      quarterly: { h: "YOU WON 50% OFF! 🎀", sub: "YOUR 3-MONTH CALORIA MEMBERSHIP",
-                   was: offer.regular_price, now: "ONLY " + offer.promo_price + " / 3 MONTHS" },
       monthly:   { h: "A LITTLE GIFT FOR YOU! 🎀", sub: "YOUR FIRST MONTH OF CALORIA CLUB",
                    was: offer.regular_price, now: "ONLY " + offer.promo_price + " FOR YOUR FIRST MONTH" },
     };
@@ -154,7 +156,7 @@
       '<div class="lw-win-price"><s>' + v.was + '</s><span class="lw-win-now">' + v.now + '</span></div>' +
       '<p class="lw-win-terms">' + offer.renewal_terms + '</p>' +
       '<button class="btn btn-glow btn-block btn-lg" type="button" id="lwJoin">JOIN CALORIA CLUB</button>' +
-      '<p class="ec-pop-fine">New customers only. Offer valid 24 hours.</p>';
+      '<p class="ec-pop-fine">New customers only. Your winning offer is saved to your account.</p>';
   }
 
   function showResult(offer) {
@@ -182,13 +184,39 @@
   }
 
   /* ---- show / hide ---- */
-  function show() {
+  // force=true → the backend (/api/wheel/status) already authorized this spin for a
+  // logged-in account, so skip the anonymous client-side eligibility heuristic.
+  function show(force) {
     if (SHOWN) return;
     var p = $("lwPop");
-    if (!p || !eligible()) return;
+    if (!p) return;
+    if (!force && !eligible()) return;
     SHOWN = true;
     p.classList.remove("hidden");
     logEvent("popup_shown");
+  }
+
+  // Persist a won offer (from /api/wheel/status already_won) so app.js checkout can
+  // apply the one-time discount — same shape showResult() writes.
+  function storeOffer(offer) {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({
+        redemption_id: offer.redemption_id, prize: offer.prize, interval: offer.interval,
+        promo_price: offer.promo_price, regular_price: offer.regular_price,
+        renewal_terms: offer.renewal_terms, offer_label: OFFER_LABEL[offer.prize] || "",
+      }));
+    } catch (_) {}
+  }
+
+  // A logged-in, non-subscribed user dismissed the standard paywall → re-check the
+  // account-bound gate and present the wheel if they may now spin.
+  function onPaywallDismissed() {
+    if (!authToken()) return;
+    api("/api/wheel/status").then(function (st) {
+      if (!st) return;
+      if (st.reason === "already_won" && st.offer) storeOffer(st.offer);
+      else if (st.can_spin) show(true);
+    }).catch(function () {});
   }
   function hide() { var p = $("lwPop"); if (p) p.classList.add("hidden"); }
   function dismiss() {
@@ -214,7 +242,23 @@
         if (e.key === "Escape") { var p = $("lwPop"); if (p && !p.classList.contains("hidden")) dismiss(); }
       });
       var spinBtn = $("lwSpin"); if (spinBtn) spinBtn.addEventListener("click", spin);
-      setTimeout(show, 5000);   // exactly ~5 seconds after landing
+
+      // Account-bound retention flow (unified model): a logged-in user only sees the
+      // wheel AFTER dismissing the standard paywall, decided by the backend
+      // (/api/wheel/status) — so it survives reinstall / another device and never
+      // shows to subscribers or already-won/redeemed accounts. Anonymous visitors
+      // keep the legacy ~5-second landing popup.
+      document.addEventListener("caloria:paywall-dismissed", onPaywallDismissed);
+      if (authToken()) {
+        api("/api/wheel/status").then(function (st) {
+          if (!st) return;
+          if (st.reason === "already_won" && st.offer) storeOffer(st.offer);
+          else if (st.can_spin) show(true);   // paywall already dismissed server-side
+          // subscribed / redeemed / not_new / disabled → never show
+        }).catch(function () {});
+      } else {
+        setTimeout(show, 5000);   // anonymous visitor: ~5 seconds after landing
+      }
     }).catch(function () {});
   }
 
