@@ -1226,3 +1226,28 @@ a { color: inherit; text-decoration: none; }
   line-height:20px; cursor:pointer; }
 .chat-msg img.chat-photo, .chat-log img.chat-photo{ max-width:200px; max-height:200px;
   border-radius:14px; display:block; margin:6px 0 0; }
+
+/* ===================== Community safety: report / block ===================== */
+.post-menu-btn { margin-left: 6px; background: none; border: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--ink-soft); opacity: .6; padding: 2px 8px; border-radius: 8px; transition: opacity .15s, background .15s; }
+.post-menu-btn:hover { opacity: 1; background: rgba(242,77,140,.1); }
+.content-menu { position: absolute; z-index: 3000; min-width: 190px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(58,41,55,.18); padding: 6px; display: flex; flex-direction: column; }
+.content-menu button { text-align: left; background: none; border: none; cursor: pointer; font: inherit; font-size: 14px; color: var(--ink); padding: 9px 12px; border-radius: 8px; }
+.content-menu button:hover { background: rgba(242,77,140,.08); }
+.cmt-rpt { margin-left: auto; align-self: flex-start; background: none; border: none; cursor: pointer; font-size: 12px; opacity: .5; padding: 2px 6px; border-radius: 6px; transition: opacity .15s, background .15s; }
+.cmt-rpt:hover { opacity: 1; background: rgba(242,77,140,.1); }
+.report-ov { position: fixed; inset: 0; z-index: 4000; background: rgba(58,41,55,.45); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.report-card { width: 100%; max-width: 380px; background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 20px 60px rgba(58,41,55,.3); }
+.report-card h3 { margin: 0 0 4px; font-size: 18px; color: var(--ink); }
+.report-sub { margin: 0 0 14px; font-size: 13px; color: var(--ink-soft); line-height: 1.5; }
+.report-reasons { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-reason { background: var(--cream); border: 1px solid var(--line); border-radius: 100px; padding: 7px 13px; font-size: 13px; cursor: pointer; color: var(--ink); transition: background .15s, border-color .15s; }
+.report-reason:hover { border-color: var(--rose); }
+.report-reason.sel { background: var(--rose-deep); color: #fff; border-color: var(--rose-deep); }
+.report-desc { width: 100%; box-sizing: border-box; margin-top: 12px; min-height: 64px; resize: vertical; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 14px; color: var(--ink); }
+.report-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.cprofile-blocked { margin: 14px auto 0; max-width: 520px; width: 100%; }
+.cp-blocked-list { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.cp-blocked-row { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.cp-blocked-row b { flex: 1; font-size: 14px; }
+.cp-blocked-row .cav { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--blush); }
+.cp-blocked-row .cav img { width: 100%; height: 100%; object-fit: cover; }

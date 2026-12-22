@@ -474,8 +474,81 @@
         $("#commMsg").innerHTML = `<span class="msg ok">Comment deleted.</span>`; loadCommunity(); }
       catch (e) { $("#commMsg").innerHTML = `<span class="msg err">${esc(e.message)}</span>`; }
     }));
+    loadReports(); loadAudit();
   }
   $("#commRefresh").addEventListener("click", loadCommunity);
+
+  /* ---------------- User reports & moderation actions ---------------- */
+  const REASON_LABEL = { harassment: "Harassment", bullying: "Bullying", hate: "Hate speech",
+    sexual: "Sexual", inappropriate: "Inappropriate", spam: "Spam", other: "Other" };
+  function userState(r) {
+    if (r.community_banned) return `<span class="tag bad">banned</span>`;
+    if (r.community_suspended_until && r.community_suspended_until > new Date().toISOString())
+      return `<span class="tag warn">suspended</span>`;
+    if (r.community_warnings) return `<span class="tag warn">${r.community_warnings} warning(s)</span>`;
+    return "";
+  }
+  async function loadReports() {
+    const status = $("#repFilter").value;
+    try {
+      const d = await api("/api/admin/reports" + (status ? "?status=" + encodeURIComponent(status) : ""));
+      const c = d.counts || {};
+      $("#repCount").textContent = `· ${c.pending || 0} pending · ${c.reviewing || 0} reviewing · ${c.resolved || 0} resolved · ${c.dismissed || 0} dismissed`;
+      const rows = d.reports || [];
+      $("#repList").innerHTML = rows.length
+        ? `<table><thead><tr><th>When</th><th>Reason</th><th>Target</th><th>Reported user</th><th>Content</th><th>Status</th><th>Action</th></tr></thead><tbody>` +
+          rows.map((r) => `<tr>
+            <td>${esc((r.created_at||"").slice(0,16))}</td>
+            <td><span class="tag ${r.reason==='hate'||r.reason==='sexual'?'bad':'warn'}">${esc(REASON_LABEL[r.reason]||r.reason)}</span>${r.description?`<div class="muted" style="font-size:11px;max-width:160px">${esc(r.description.slice(0,120))}</div>`:""}</td>
+            <td>${esc(r.content_type)}${r.content_id?` #${r.content_id}`:""}</td>
+            <td class="email">${esc(r.reported_email||r.reported_name||("user #"+r.reported_user_id))} ${userState(r)}</td>
+            <td class="email">${esc((r.content_preview||"").slice(0,120)) || "<span class='muted'>—</span>"}</td>
+            <td><span class="tag ${r.status==='pending'?'warn':(r.status==='resolved'?'ok':'free')}">${esc(r.status)}</span></td>
+            <td>
+              <select data-rep="${r.id}" class="repAct" style="width:auto;margin:0;font-size:12px">
+                <option value="">Choose…</option>
+                <option value="remove_content">Remove content</option>
+                <option value="warn">Warn user</option>
+                <option value="suspend">Suspend user (7d)</option>
+                <option value="ban">Ban user</option>
+                <option value="unban">Unban user</option>
+                <option value="reviewing">Mark reviewing</option>
+                <option value="dismiss">Dismiss</option>
+              </select>
+              <button class="btn sm" data-repgo="${r.id}">Apply</button>
+            </td></tr>`).join("") + `</tbody></table>`
+        : `<div class="muted">No reports${status?` with status “${esc(status)}”`:""}.</div>`;
+      $$("#repList [data-repgo]").forEach((b) => b.addEventListener("click", () => applyReport(b.dataset.repgo)));
+    } catch (e) { $("#repList").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  }
+  async function applyReport(id) {
+    const sel = $(`.repAct[data-rep="${id}"]`); const action = sel ? sel.value : "";
+    if (!action) { $("#repMsg").innerHTML = `<span class="msg err">Pick an action first.</span>`; return; }
+    const destructive = ["remove_content", "ban", "suspend"].includes(action);
+    if (destructive && !confirm(`Apply “${action.replace("_"," ")}” to this report? This affects the reported user.`)) return;
+    const note = prompt("Reason / note for this action (recorded in the audit log):", "") || "";
+    try {
+      const r = await api("/api/admin/report/action", { method: "POST", body: { report_id: +id, action, note } });
+      $("#repMsg").innerHTML = `<span class="msg ok">Done — report ${esc(r.status)}.</span>`;
+      loadReports(); loadAudit();
+    } catch (e) { $("#repMsg").innerHTML = `<span class="msg err">${esc(e.message)}</span>`; }
+  }
+  async function loadAudit() {
+    try {
+      const d = await api("/api/admin/moderation-audit");
+      const a = d.audit || [];
+      $("#repAudit").innerHTML = a.length
+        ? `<table><thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th><th>Note</th></tr></thead><tbody>` +
+          a.map((x) => `<tr>
+            <td>${esc((x.created_at||"").slice(0,16))}</td>
+            <td class="email">${esc(x.admin_email||("#"+x.admin_id))}</td>
+            <td><span class="tag free">${esc(x.action)}</span></td>
+            <td class="email">${x.target_user_id?("user #"+x.target_user_id):"—"}${x.content_type?` · ${esc(x.content_type)}${x.content_id?" #"+x.content_id:""}`:""}</td>
+            <td class="email">${esc(x.note||"")}</td></tr>`).join("") + `</tbody></table>`
+        : `<div class="muted">No moderation actions recorded yet.</div>`;
+    } catch (e) { $("#repAudit").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  }
+  $("#repFilter").addEventListener("change", loadReports);
 
   /* ---------------- Usage & alerts ---------------- */
   async function loadUsage() {

@@ -293,8 +293,21 @@
           <button class="btn ghost sm" id="commRefresh" style="float:right">Refresh</button></h2>
         <div class="kpis" id="commKpis"></div>
       </div>
+      <div class="card">
+        <h2>User reports <span class="muted" id="repCount"></span>
+          <select id="repFilter" style="float:right;width:auto;margin:0">
+            <option value="pending">Pending</option>
+            <option value="reviewing">Reviewing</option>
+            <option value="resolved">Resolved</option>
+            <option value="dismissed">Dismissed</option>
+            <option value="">All</option>
+          </select></h2>
+        <div class="scroll" id="repList"><div class="muted">Loading…</div></div>
+        <div class="msg" id="repMsg"></div>
+      </div>
       <div class="card"><h2>Posts <span class="muted" id="commPostCount"></span></h2><div class="scroll" id="commPosts"></div></div>
       <div class="card"><h2>Comments <span class="muted" id="commCommentCount"></span></h2><div class="scroll" id="commComments"></div></div>
+      <div class="card"><h2>Moderation audit log <span class="muted">· every action is recorded</span></h2><div class="scroll" id="repAudit"><div class="muted">Loading…</div></div></div>
       <div class="msg" id="commMsg"></div>
     </section>
 
@@ -391,6 +404,6 @@
 </main>
 
 <script src="config.js?v=2"></script>
-<script src="js/admin.js?v=6"></script>
+<script src="js/admin.js?v=7"></script>
 </body>
 </html>

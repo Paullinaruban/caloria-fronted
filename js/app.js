@@ -2842,11 +2842,16 @@
       : (p.image ? `<img class="post-img" loading="lazy" src="${esc(p.image)}"/>` : "");
     const adminDel = (user && user.is_admin)
       ? `<button class="post-del" data-delp="${p.id}" title="Delete post (admin)" aria-label="Delete post">🗑</button>` : "";
+    // Report/Block menu — only on other members' posts (never your own).
+    const canModerate = user && p.user_id && Number(p.user_id) !== Number(user.id);
+    const kebab = canModerate
+      ? `<button class="post-menu-btn" data-menu="${p.id}" title="More options" aria-label="More options" aria-haspopup="true">⋯</button>` : "";
     el.innerHTML = `
       <div class="post-head">
         <div class="post-avatar">${avatarInner(p)}</div>
         <div class="post-who"><b>${esc(p.username)}</b><div class="post-meta">${timeAgo(p.created_at)} · ${esc(p.type)}</div></div>
         <span class="lvl-badge">L${p.level} · ${esc(p.level_name)}</span>
+        ${kebab}
         ${adminDel}
       </div>
       ${p.text ? `<p class="post-text">${esc(p.text)}</p>` : ""}
@@ -2865,7 +2870,99 @@
     el.querySelector(`[data-csend="${p.id}"]`).addEventListener("click", () => sendComment(el, p.id));
     el.querySelector(`[data-cinput="${p.id}"]`).addEventListener("keydown", (e) => { if (e.key === "Enter") sendComment(el, p.id); });
     if (adminDel) el.querySelector(`[data-delp="${p.id}"]`).addEventListener("click", () => adminDeletePost(p.id, el));
+    if (kebab) el.querySelector(`[data-menu="${p.id}"]`).addEventListener("click", (e) => {
+      e.stopPropagation();
+      openContentMenu(e.currentTarget, { type: "post", id: p.id, userId: p.user_id, username: p.username });
+    });
     return el;
+  }
+
+  /* ---- report / block (community safety) ---- */
+  // A small popover anchored to the ⋯ button: Report content, Report user, Block user.
+  let _menuEl = null;
+  function closeContentMenu() { if (_menuEl) { _menuEl.remove(); _menuEl = null; document.removeEventListener("click", closeContentMenu); } }
+  function openContentMenu(anchor, ctx) {
+    closeContentMenu();
+    const m = document.createElement("div");
+    m.className = "content-menu";
+    const who = ctx.username ? esc(ctx.username) : "this member";
+    const label = ctx.type === "comment" ? "Report comment" : "Report post";
+    m.innerHTML =
+      `<button data-act="report-content">🚩 ${label}</button>` +
+      `<button data-act="report-user">🚩 Report ${who}</button>` +
+      `<button data-act="block">🚫 Block ${who}</button>`;
+    document.body.appendChild(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.top = `${Math.round(r.bottom + window.scrollY + 6)}px`;
+    m.style.left = `${Math.round(Math.min(r.left + window.scrollX, window.innerWidth - 220))}px`;
+    m.querySelector('[data-act="report-content"]').onclick = (e) => {
+      e.stopPropagation(); closeContentMenu();
+      reportDialog({ content_type: ctx.type, content_id: ctx.id, reported_user_id: ctx.userId, who });
+    };
+    m.querySelector('[data-act="report-user"]').onclick = (e) => {
+      e.stopPropagation(); closeContentMenu();
+      reportDialog({ content_type: "profile", reported_user_id: ctx.userId, who });
+    };
+    m.querySelector('[data-act="block"]').onclick = (e) => { e.stopPropagation(); closeContentMenu(); confirmBlock(ctx.userId, who); };
+    // Close on any outside click (defer so this same click doesn't immediately close it).
+    setTimeout(() => document.addEventListener("click", closeContentMenu), 0);
+  }
+
+  const REPORT_REASONS = [
+    ["harassment", "Harassment"], ["bullying", "Bullying"], ["hate", "Hate speech"],
+    ["sexual", "Sexual content"], ["inappropriate", "Inappropriate content"],
+    ["spam", "Spam"], ["other", "Other"],
+  ];
+  function reportDialog(opts) {
+    const ov = document.createElement("div");
+    ov.className = "report-ov";
+    ov.innerHTML =
+      `<div class="report-card" role="dialog" aria-modal="true" aria-label="Report">
+        <h3>Report ${esc(opts.who || "content")}</h3>
+        <p class="report-sub">Why are you reporting this? Our team reviews every report confidentially.</p>
+        <div class="report-reasons">${REPORT_REASONS.map(([v, l]) =>
+          `<button type="button" class="report-reason" data-reason="${v}">${l}</button>`).join("")}</div>
+        <textarea class="report-desc" maxlength="1000" placeholder="Add any details (optional)…"></textarea>
+        <div class="report-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" data-submit disabled>Submit report</button>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+    let reason = "";
+    const submitBtn = ov.querySelector("[data-submit]");
+    ov.querySelectorAll(".report-reason").forEach((b) => b.addEventListener("click", () => {
+      reason = b.dataset.reason;
+      ov.querySelectorAll(".report-reason").forEach((x) => x.classList.toggle("sel", x === b));
+      submitBtn.disabled = false;
+    }));
+    const close = () => ov.remove();
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+    ov.querySelector("[data-cancel]").addEventListener("click", close);
+    submitBtn.addEventListener("click", async () => {
+      if (!reason) return;
+      submitBtn.disabled = true;
+      try {
+        const r = await api("/api/community/report", { method: "POST", body: {
+          content_type: opts.content_type,
+          content_id: opts.content_id || null,
+          reported_user_id: opts.reported_user_id || null,
+          reason,
+          description: ov.querySelector(".report-desc").value.trim(),
+        } });
+        toast(r.message || "Thanks — our team will review this report.");
+        close();
+      } catch (err) { toast(err.message || "Couldn't submit report."); submitBtn.disabled = false; }
+    });
+  }
+
+  async function confirmBlock(userId, who) {
+    if (!confirm(`Block ${who}? They won't be able to see or interact with you, and you won't see their posts or comments. You can unblock them anytime from your profile.`)) return;
+    try {
+      await api("/api/community/block", { method: "POST", body: { user_id: userId } });
+      toast(`${who} blocked.`);
+      loadFeed();  // their content disappears immediately (server-enforced)
+    } catch (err) { toast(err.message || "Couldn't block this user."); }
   }
 
   // Optimistic like — instant UI, reconciled with the server, reverted on error.
@@ -2913,14 +3010,19 @@
       box.innerHTML = `<p class="muted" style="font-size:13px">Be the first to cheer her on 💗</p>`; return;
     }
     const canDel = user && user.is_admin;
-    box.innerHTML = comments.map((c) => `
+    box.innerHTML = comments.map((c) => {
+      const canRpt = user && c.user_id && Number(c.user_id) !== Number(user.id);
+      return `
       <div class="comment" data-comment="${c.id}">
         <div class="cav">${avatarInner(c)}</div>
         <div class="comment-body"><b>${esc(c.username)}</b>${esc(c.text)}</div>
+        ${canRpt ? `<button class="cmt-rpt" data-rptc="${c.id}" data-rptu="${c.user_id}" data-rptn="${esc(c.username)}" title="Report comment" aria-label="Report comment">🚩</button>` : ""}
         ${canDel ? `<button class="cmt-del" data-delc="${c.id}" title="Delete comment (admin)" aria-label="Delete comment">✕</button>` : ""}
-      </div>`).join("");
+      </div>`; }).join("");
     if (canDel) box.querySelectorAll("[data-delc]").forEach((b) =>
       b.addEventListener("click", () => adminDeleteComment(b.dataset.delc, b, postId, box)));
+    box.querySelectorAll("[data-rptc]").forEach((b) => b.addEventListener("click", () =>
+      reportDialog({ content_type: "comment", content_id: +b.dataset.rptc, reported_user_id: +b.dataset.rptu, who: b.dataset.rptn })));
   }
   async function sendComment(el, id) {
     const inp = el.querySelector(`[data-cinput="${id}"]`), btn = el.querySelector(`[data-csend="${id}"]`);
@@ -2981,8 +3083,13 @@
             <button class="btn btn-ghost btn-sm" id="cpSave">Save profile</button>
           </div>
         </div>
+        <div class="cprofile-blocked" id="cpBlockedWrap">
+          <button class="btn btn-ghost btn-sm" id="cpBlockedToggle" type="button" aria-expanded="false">🚫 Blocked members</button>
+          <div class="cp-blocked-list hidden" id="cpBlockedList"></div>
+        </div>
         <div class="feed-list" id="cpPosts"></div>`;
       renderPosts(d.posts || [], $("#cpPosts"));
+      wireBlockedManager();
       $("#cpPic").addEventListener("change", (e) => {
         const file = e.target.files[0]; if (!file) return;
         readImageFile(file, async (dataUrl) => {
@@ -2996,6 +3103,41 @@
         catch (err) { toast(err.message); }
       });
     } catch (_) {}
+  }
+
+  // Blocked-members manager inside the Club profile pane: list + unblock.
+  function wireBlockedManager() {
+    const toggle = $("#cpBlockedToggle"), list = $("#cpBlockedList");
+    if (!toggle || !list) return;
+    toggle.addEventListener("click", async () => {
+      const show = list.classList.contains("hidden");
+      list.classList.toggle("hidden", !show);
+      toggle.setAttribute("aria-expanded", show ? "true" : "false");
+      if (show) await loadBlocked(list);
+    });
+  }
+  async function loadBlocked(list) {
+    list.innerHTML = `<p class="muted" style="font-size:13px;padding:6px 2px">Loading…</p>`;
+    try {
+      const d = await api("/api/community/blocked");
+      const items = d.blocked || [];
+      if (!items.length) { list.innerHTML = `<p class="muted" style="font-size:13px;padding:6px 2px">You haven't blocked anyone.</p>`; return; }
+      list.innerHTML = "";
+      items.forEach((b) => {
+        const row = document.createElement("div"); row.className = "cp-blocked-row";
+        row.innerHTML = `<div class="cav">${avatarInner(b)}</div><b>${esc(b.username)}</b>
+          <button class="btn btn-ghost btn-sm" data-unblock="${b.user_id}">Unblock</button>`;
+        row.querySelector("[data-unblock]").addEventListener("click", async (e) => {
+          const btn = e.currentTarget; btn.disabled = true;
+          try {
+            await api("/api/community/unblock", { method: "POST", body: { user_id: b.user_id } });
+            toast(`${esc(b.username)} unblocked.`); row.remove();
+            if (!list.childElementCount) list.innerHTML = `<p class="muted" style="font-size:13px;padding:6px 2px">You haven't blocked anyone.</p>`;
+          } catch (err) { toast(err.message || "Couldn't unblock."); btn.disabled = false; }
+        });
+        list.appendChild(row);
+      });
+    } catch (err) { list.innerHTML = `<p class="muted" style="font-size:13px;padding:6px 2px">Couldn't load blocked members.</p>`; }
   }
 
   /* ---------- helpers ---------- */
