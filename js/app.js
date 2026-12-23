@@ -2848,8 +2848,8 @@
       ? `<button class="post-menu-btn" data-menu="${p.id}" title="More options" aria-label="More options" aria-haspopup="true">⋯</button>` : "";
     el.innerHTML = `
       <div class="post-head">
-        <div class="post-avatar">${avatarInner(p)}</div>
-        <div class="post-who"><b>${esc(p.username)}</b><div class="post-meta">${timeAgo(p.created_at)} · ${esc(p.type)}</div></div>
+        <div class="post-avatar member-link" data-member="${p.user_id}" data-mname="${esc(p.username)}" role="button" tabindex="0" title="View profile">${avatarInner(p)}</div>
+        <div class="post-who"><b class="member-link" data-member="${p.user_id}" data-mname="${esc(p.username)}" role="button" tabindex="0">${esc(p.username)}</b><div class="post-meta">${timeAgo(p.created_at)} · ${esc(p.type)}</div></div>
         <span class="lvl-badge">L${p.level} · ${esc(p.level_name)}</span>
         ${kebab}
         ${adminDel}
@@ -2870,6 +2870,8 @@
     el.querySelector(`[data-csend="${p.id}"]`).addEventListener("click", () => sendComment(el, p.id));
     el.querySelector(`[data-cinput="${p.id}"]`).addEventListener("keydown", (e) => { if (e.key === "Enter") sendComment(el, p.id); });
     if (adminDel) el.querySelector(`[data-delp="${p.id}"]`).addEventListener("click", () => adminDeletePost(p.id, el));
+    el.querySelectorAll(`.member-link[data-member="${p.user_id}"]`).forEach((m) =>
+      m.addEventListener("click", () => openMemberProfile(p.user_id, p.username)));
     if (kebab) el.querySelector(`[data-menu="${p.id}"]`).addEventListener("click", (e) => {
       e.stopPropagation();
       openContentMenu(e.currentTarget, { type: "post", id: p.id, userId: p.user_id, username: p.username });
@@ -2956,13 +2958,74 @@
     });
   }
 
-  async function confirmBlock(userId, who) {
+  async function confirmBlock(userId, who, onDone) {
     if (!confirm(`Block ${who}? They won't be able to see or interact with you, and you won't see their posts or comments. You can unblock them anytime from your profile.`)) return;
     try {
       await api("/api/community/block", { method: "POST", body: { user_id: userId } });
       toast(`${who} blocked.`);
+      if (typeof onDone === "function") onDone();
       loadFeed();  // their content disappears immediately (server-enforced)
     } catch (err) { toast(err.message || "Couldn't block this user."); }
+  }
+
+  // Open another member's profile (read-only) with Block / Report actions. Uses the
+  // existing GET /api/community/profile?user_id= route, which is block-aware (404 if
+  // the member is blocked). Blocking here is enforced server-side; manage/unblock
+  // lives in Club → My Profile → Blocked members.
+  async function openMemberProfile(uid, username) {
+    const isSelf = user && Number(uid) === Number(user.id);
+    const ov = document.createElement("div");
+    ov.className = "report-ov";
+    ov.innerHTML = `<div class="member-card" role="dialog" aria-modal="true" aria-label="Member profile">
+        <button class="member-x" data-close aria-label="Close">✕</button>
+        <div class="member-loading">Loading…</div>
+      </div>`;
+    document.body.appendChild(ov);
+    const card = ov.querySelector(".member-card");
+    const close = () => ov.remove();
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+    ov.querySelector("[data-close]").addEventListener("click", close);
+    try {
+      const d = await api(`/api/community/profile?user_id=${encodeURIComponent(uid)}`);
+      const p = d.profile || {};
+      const actions = isSelf ? "" :
+        `<div class="member-actions">
+           <button class="btn btn-ghost btn-sm" data-report>🚩 Report</button>
+           <button class="btn btn-ghost btn-sm member-block" data-block>🚫 Block</button>
+         </div>`;
+      const posts = (d.posts || []).slice(0, 6).map((po) => `
+        <div class="member-post">
+          ${po.text ? `<p>${esc(po.text)}</p>` : ""}
+          ${po.image ? `<img loading="lazy" src="${esc(po.image)}"/>` : ""}
+          <div class="member-post-meta">${timeAgo(po.created_at)} · ${esc(po.type)} · 💗 ${po.likes || 0}</div>
+        </div>`).join("") || `<p class="muted" style="text-align:center;padding:14px">No posts yet.</p>`;
+      card.innerHTML = `
+        <button class="member-x" data-close aria-label="Close">✕</button>
+        <div class="member-head">
+          <div class="cav member-av">${avatarInner(p)}</div>
+          <h3>${esc(p.username || username || "Member")}</h3>
+          ${p.level ? `<span class="lvl-badge">Level ${p.level.level} · ${esc(p.level.name)}</span>` : ""}
+          ${p.bio ? `<p class="member-bio">${esc(p.bio)}</p>` : ""}
+          <div class="cprofile-stats">
+            <div><b>${(p.stats && p.stats.posts) || 0}</b><span>Posts</span></div>
+            <div><b>${(p.stats && p.stats.followers) || 0}</b><span>Followers</span></div>
+            <div><b>${(p.stats && p.stats.following) || 0}</b><span>Following</span></div>
+          </div>
+          ${actions}
+        </div>
+        <div class="member-posts">${posts}</div>`;
+      card.querySelector("[data-close]").addEventListener("click", close);
+      if (!isSelf) {
+        card.querySelector("[data-report]").addEventListener("click", () =>
+          reportDialog({ content_type: "profile", reported_user_id: uid, who: p.username || username }));
+        card.querySelector("[data-block]").addEventListener("click", () =>
+          confirmBlock(uid, p.username || username, close));
+      }
+    } catch (err) {
+      card.innerHTML = `<button class="member-x" data-close aria-label="Close">✕</button>
+        <p class="muted" style="text-align:center;padding:28px 16px">This member's profile isn't available.</p>`;
+      card.querySelector("[data-close]").addEventListener("click", close);
+    }
   }
 
   // Optimistic like — instant UI, reconciled with the server, reverted on error.
