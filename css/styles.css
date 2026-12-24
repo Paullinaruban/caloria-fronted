@@ -1228,14 +1228,30 @@ a { color: inherit; text-decoration: none; }
   border-radius:14px; display:block; margin:6px 0 0; }
 
 /* ===================== Community safety: report / block ===================== */
-.post-menu-btn { margin-left: 6px; background: none; border: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--ink-soft); opacity: .6; padding: 2px 8px; border-radius: 8px; transition: opacity .15s, background .15s; }
+.post-menu-btn { margin-left: 6px; background: none; border: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--ink-soft); opacity: .6; padding: 2px 8px; border-radius: 8px; transition: opacity .15s, background .15s, transform .12s ease; -webkit-tap-highlight-color: transparent; }
 .post-menu-btn:hover { opacity: 1; background: rgba(242,77,140,.1); }
-.content-menu { position: fixed; z-index: 3000; min-width: 190px; max-width: 200px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(58,41,55,.18); padding: 6px; display: flex; flex-direction: column; }
-.content-menu button { text-align: left; background: none; border: none; cursor: pointer; font: inherit; font-size: 14px; color: var(--ink); padding: 9px 12px; border-radius: 8px; }
-.content-menu button:hover { background: rgba(242,77,140,.08); }
+.post-menu-btn:active { transform: scale(.86); opacity: 1; }
+.content-menu { position: fixed; z-index: 3000; min-width: 194px; max-width: 220px; background: rgba(255,255,255,.98); -webkit-backdrop-filter: saturate(1.4) blur(8px); backdrop-filter: saturate(1.4) blur(8px); border: 1px solid rgba(242,77,140,.14); border-radius: 16px; box-shadow: 0 12px 34px rgba(58,41,55,.16), 0 2px 8px rgba(58,41,55,.08); padding: 7px; display: flex; flex-direction: column; gap: 1px;
+  opacity: 0; transform: scale(.92) translateY(-6px); transform-origin: top right;
+  transition: opacity .16s ease, transform .24s cubic-bezier(.22,1,.36,1); will-change: opacity, transform; }
+.content-menu.open { opacity: 1; transform: none; }
+.content-menu.closing { opacity: 0; transform: scale(.96) translateY(-4px); }
+.content-menu.cm-up { transform-origin: bottom right; transform: scale(.92) translateY(6px); }
+.content-menu.cm-up.open { transform: none; }
+.content-menu button { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; background: none; border: none; cursor: pointer; font: inherit; font-size: 14.5px; font-weight: 500; color: var(--ink); padding: 11px 12px; border-radius: 11px; transition: background .14s ease, transform .1s ease; -webkit-tap-highlight-color: transparent; }
+.content-menu button:hover { background: rgba(242,77,140,.07); }
+.content-menu button:active { background: rgba(242,77,140,.13); transform: scale(.98); }
+.content-menu .cm-ic { display: inline-flex; width: 18px; height: 18px; flex: 0 0 18px; color: var(--ink-soft); }
+.content-menu .cm-ic svg { width: 100%; height: 100%; }
+.content-menu .cm-danger { color: var(--rose-deep); }
+.content-menu .cm-danger .cm-ic { color: var(--rose-deep); }
 .cmt-rpt { margin-left: auto; align-self: flex-start; background: none; border: none; cursor: pointer; font-size: 12px; opacity: .5; padding: 2px 6px; border-radius: 6px; transition: opacity .15s, background .15s; }
 .cmt-rpt:hover { opacity: 1; background: rgba(242,77,140,.1); }
-.report-ov { position: fixed; inset: 0; z-index: 4000; background: rgba(58,41,55,.45); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.report-ov { position: fixed; inset: 0; z-index: 4000; background: rgba(48,40,43,.5); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 20px; padding-bottom: calc(20px + env(safe-area-inset-bottom)); opacity: 0; transition: opacity .26s ease; }
+.report-ov.show { opacity: 1; }
+/* card entrance/exit — animated via the .show class on the overlay */
+.report-ov > div { opacity: 0; transform: translateY(12px) scale(.965); transition: opacity .26s ease, transform .36s cubic-bezier(.22,1,.36,1); will-change: opacity, transform; }
+.report-ov.show > div { opacity: 1; transform: none; }
 .report-card { width: 100%; max-width: 380px; background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 20px 60px rgba(58,41,55,.3); }
 .report-card h3 { margin: 0 0 4px; font-size: 18px; color: var(--ink); }
 .report-sub { margin: 0 0 14px; font-size: 13px; color: var(--ink-soft); line-height: 1.5; }
@@ -1275,5 +1291,33 @@ a { color: inherit; text-decoration: none; }
 .confirm-card { width: 100%; max-width: 360px; background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 20px 60px rgba(58,41,55,.3); }
 .confirm-card h3 { margin: 0 0 6px; font-size: 18px; color: var(--ink); }
 .confirm-card .report-sub { margin: 0 0 16px; }
-.btn.confirm-danger { background: var(--rose-deep); border-color: var(--rose-deep); color: #fff; }
-.btn.confirm-danger:hover { filter: brightness(0.95); }
+.btn.confirm-danger { background: var(--rose-deep); border: 1px solid var(--rose-deep); color: #fff; box-shadow: 0 6px 16px rgba(242,77,140,.28); transition: transform .12s ease, filter .15s ease, box-shadow .15s ease; -webkit-tap-highlight-color: transparent; }
+.btn.confirm-danger:hover { filter: brightness(0.97); }
+.btn.confirm-danger:active { transform: scale(.96); filter: brightness(.94); box-shadow: 0 3px 10px rgba(242,77,140,.24); }
+.btn.confirm-danger:disabled { opacity: .9; }
+/* button press feedback across the moderation UI */
+.report-actions .btn, .member-actions .btn, .report-reason, .member-x { -webkit-tap-highlight-color: transparent; }
+.report-actions .btn:active, .member-actions .btn:active { transform: scale(.96); }
+.report-reason { transition: background .15s, border-color .15s, transform .1s ease; }
+.report-reason:active { transform: scale(.95); }
+.report-reason.sel { box-shadow: 0 4px 12px rgba(242,77,140,.25); }
+
+/* loading spinner (shown in a button during an async action) */
+.mod-spinner { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; border-radius: 50%; animation: mod-spin .6s linear infinite; }
+@keyframes mod-spin { to { transform: rotate(360deg); } }
+
+/* in-dialog success state */
+.confirm-done { text-align: center; }
+.confirm-success { display: flex; flex-direction: column; align-items: center; padding: 10px 0 4px; }
+.confirm-check { display: inline-flex; align-items: center; justify-content: center; width: 50px; height: 50px; border-radius: 50%; background: rgba(242,77,140,.12); color: var(--rose-deep); animation: mod-pop .42s cubic-bezier(.22,1.5,.4,1); }
+.confirm-check svg { width: 28px; height: 28px; }
+.confirm-success p { margin: 12px 0 2px; font-size: 15px; font-weight: 600; color: var(--ink); }
+@keyframes mod-pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
+.confirm-error { color: var(--rose-deep); font-size: 13px; line-height: 1.45; margin: 0 0 12px; text-align: center; }
+
+/* respect reduced-motion: keep everything functional, just instant */
+@media (prefers-reduced-motion: reduce) {
+  .report-ov, .report-ov > div, .content-menu, .post-menu-btn, .btn.confirm-danger, .report-reason, .content-menu button { transition: none !important; }
+  .mod-spinner, .confirm-check { animation-duration: .01ms !important; }
+  .report-ov > div, .content-menu { opacity: 1 !important; transform: none !important; }
+}

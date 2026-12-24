@@ -2879,10 +2879,18 @@
     return el;
   }
 
-  // WKWebView-safe confirmation modal. window.confirm()/alert() are no-ops inside
-  // the iOS WebView (no JS-dialog delegate), which silently cancelled Block/Delete;
-  // this custom dialog always works and returns a Promise<boolean>.
-  function confirmDialog({ title, message, confirmLabel = "Confirm", danger = true }) {
+  // Minimalist line icons (monochrome, currentColor) — no emoji, premium native feel.
+  const ICON = {
+    flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4.5h10.4l-1.8 3 1.8 3H5"/></svg>',
+    person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5.6 20a6.4 6.4 0 0 1 12.8 0"/></svg>',
+    block: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M6.4 6.4l11.2 11.2"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>',
+  };
+
+  // WKWebView-safe confirmation modal (window.confirm()/alert() are no-ops in the iOS
+  // WebView). Animated entrance/exit; optional async onConfirm shows an in-modal
+  // loading spinner then a success state. Returns Promise<boolean>.
+  function confirmDialog({ title, message, confirmLabel = "Confirm", danger = true, onConfirm = null, successMessage = "Done" }) {
     return new Promise((resolve) => {
       const ov = document.createElement("div"); ov.className = "report-ov";
       ov.innerHTML = `<div class="confirm-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -2890,14 +2898,41 @@
           <p class="report-sub">${esc(message)}</p>
           <div class="report-actions">
             <button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel</button>
-            <button type="button" class="btn btn-primary btn-sm${danger ? " confirm-danger" : ""}" data-ok>${esc(confirmLabel)}</button>
+            <button type="button" class="btn btn-sm ${danger ? "confirm-danger" : "btn-primary"}" data-ok>${esc(confirmLabel)}</button>
           </div>
         </div>`;
       document.body.appendChild(ov);
-      const done = (v) => { ov.remove(); resolve(v); };
-      ov.addEventListener("click", (e) => { if (e.target === ov) done(false); });
-      ov.querySelector("[data-cancel]").addEventListener("click", () => done(false));
-      ov.querySelector("[data-ok]").addEventListener("click", () => done(true));
+      const card = ov.querySelector(".confirm-card");
+      requestAnimationFrame(() => ov.classList.add("show"));   // triggers CSS enter transition
+      let settled = false;
+      const dismiss = (result) => {
+        if (settled) return; settled = true;
+        ov.classList.remove("show");
+        const fin = () => { ov.remove(); resolve(result); };
+        card.addEventListener("transitionend", fin, { once: true });
+        setTimeout(fin, 380);  // fallback if transitionend doesn't fire
+      };
+      const okBtn = ov.querySelector("[data-ok]"), cancelBtn = ov.querySelector("[data-cancel]");
+      cancelBtn.onclick = () => dismiss(false);
+      ov.addEventListener("pointerdown", (e) => { if (e.target === ov) dismiss(false); });
+      okBtn.onclick = async () => {
+        if (!onConfirm) { dismiss(true); return; }
+        okBtn.disabled = cancelBtn.disabled = true;
+        const label = okBtn.innerHTML;
+        okBtn.innerHTML = '<span class="mod-spinner" aria-hidden="true"></span>';
+        try {
+          await onConfirm();
+          card.classList.add("confirm-done");
+          card.innerHTML = `<div class="confirm-success"><span class="confirm-check">${ICON.check}</span><p>${esc(successMessage)}</p></div>`;
+          setTimeout(() => dismiss(true), 820);
+        } catch (err) {
+          okBtn.disabled = cancelBtn.disabled = false;
+          okBtn.innerHTML = label;
+          let ep = card.querySelector(".confirm-error");
+          if (!ep) { ep = document.createElement("p"); ep.className = "confirm-error"; card.querySelector(".report-actions").insertAdjacentElement("beforebegin", ep); }
+          ep.textContent = (err && err.message) ? err.message : "Something went wrong. Please try again.";
+        }
+      };
     });
   }
 
@@ -2915,11 +2950,16 @@
     closeContentMenu();
   }
   function closeContentMenu() {
-    if (_menuEl) { _menuEl.remove(); _menuEl = null; }
-    _menuAnchor = null;
+    const m = _menuEl; _menuEl = null; _menuAnchor = null;
     document.removeEventListener("pointerdown", _onDocPointerDown, true);
     window.removeEventListener("scroll", closeContentMenu, true);
     window.removeEventListener("resize", closeContentMenu);
+    if (m) {  // animate out, then remove (a fresh open creates its own element)
+      m.classList.remove("open"); m.classList.add("closing");
+      const rm = () => m.remove();
+      m.addEventListener("transitionend", rm, { once: true });
+      setTimeout(rm, 240);
+    }
   }
   function openContentMenu(anchor, ctx) {
     if (_menuAnchor === anchor) { closeContentMenu(); return; }   // tap same ⋯ again → close
@@ -2930,17 +2970,21 @@
     const who = ctx.username ? esc(ctx.username) : "this member";
     const label = ctx.type === "comment" ? "Report comment" : "Report post";
     m.innerHTML =
-      `<button data-act="report-content">🚩 ${label}</button>` +
-      `<button data-act="report-user">🚩 Report ${who}</button>` +
-      `<button data-act="block">🚫 Block ${who}</button>`;
+      `<button data-act="report-content"><span class="cm-ic">${ICON.flag}</span><span>${label}</span></button>` +
+      `<button data-act="report-user"><span class="cm-ic">${ICON.person}</span><span>Report ${who}</span></button>` +
+      `<button class="cm-danger" data-act="block"><span class="cm-ic">${ICON.block}</span><span>Block ${who}</span></button>`;
     document.body.appendChild(m); _menuEl = m;
     // position:fixed → viewport coords (no scrollY); flip above the anchor near the bottom edge.
     const r = anchor.getBoundingClientRect();
     m.style.left = `${Math.round(Math.max(8, Math.min(r.right - 200, window.innerWidth - 208)))}px`;
     const below = r.bottom + 6;
-    m.style.top = (below + m.offsetHeight > window.innerHeight - 8)
-      ? `${Math.round(Math.max(8, r.top - m.offsetHeight - 6))}px`
-      : `${Math.round(below)}px`;
+    if (below + m.offsetHeight > window.innerHeight - 8) {
+      m.style.top = `${Math.round(Math.max(8, r.top - m.offsetHeight - 6))}px`;
+      m.classList.add("cm-up");   // CSS sets transform-origin to bottom so it grows upward
+    } else {
+      m.style.top = `${Math.round(below)}px`;
+    }
+    requestAnimationFrame(() => m.classList.add("open"));   // spring-like enter transition
     m.querySelector('[data-act="report-content"]').onclick = () => {
       closeContentMenu();
       reportDialog({ content_type: ctx.type, content_id: ctx.id, reported_user_id: ctx.userId, who });
@@ -2972,23 +3016,33 @@
         <textarea class="report-desc" maxlength="1000" placeholder="Add any details (optional)…"></textarea>
         <div class="report-actions">
           <button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" data-submit disabled>Submit report</button>
+          <button type="button" class="btn confirm-danger btn-sm" data-submit disabled>Submit report</button>
         </div>
       </div>`;
     document.body.appendChild(ov);
-    let reason = "";
+    const card = ov.querySelector(".report-card");
+    requestAnimationFrame(() => ov.classList.add("show"));
+    let reason = "", settled = false;
     const submitBtn = ov.querySelector("[data-submit]");
     ov.querySelectorAll(".report-reason").forEach((b) => b.addEventListener("click", () => {
       reason = b.dataset.reason;
       ov.querySelectorAll(".report-reason").forEach((x) => x.classList.toggle("sel", x === b));
       submitBtn.disabled = false;
     }));
-    const close = () => ov.remove();
-    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
-    ov.querySelector("[data-cancel]").addEventListener("click", close);
+    const dismiss = () => {
+      if (settled) return; settled = true;
+      ov.classList.remove("show");
+      const fin = () => ov.remove();
+      card.addEventListener("transitionend", fin, { once: true });
+      setTimeout(fin, 380);
+    };
+    ov.addEventListener("pointerdown", (e) => { if (e.target === ov) dismiss(); });
+    ov.querySelector("[data-cancel]").addEventListener("click", dismiss);
     submitBtn.addEventListener("click", async () => {
       if (!reason) return;
       submitBtn.disabled = true;
+      const label = submitBtn.innerHTML;
+      submitBtn.innerHTML = '<span class="mod-spinner" aria-hidden="true"></span>';
       try {
         const r = await api("/api/community/report", { method: "POST", body: {
           content_type: opts.content_type,
@@ -2997,31 +3051,35 @@
           reason,
           description: ov.querySelector(".report-desc").value.trim(),
         } });
-        toast(r.message || "Thanks — our team will review this report.");
-        close();
-      } catch (err) { toast(err.message || "Couldn't submit report."); submitBtn.disabled = false; }
+        card.classList.add("confirm-done");
+        card.innerHTML = `<div class="confirm-success"><span class="confirm-check">${ICON.check}</span><p>${esc(r.message || "Report received — thank you")}</p></div>`;
+        setTimeout(dismiss, 900);
+      } catch (err) {
+        submitBtn.disabled = false; submitBtn.innerHTML = label;
+        let ep = card.querySelector(".confirm-error");
+        if (!ep) { ep = document.createElement("p"); ep.className = "confirm-error"; card.querySelector(".report-actions").insertAdjacentElement("beforebegin", ep); }
+        ep.textContent = err.message || "Couldn't submit report. Please try again.";
+      }
     });
   }
 
   const _blockBusy = new Set();  // prevents duplicate block requests for the same user
   async function confirmBlock(userId, who, onDone) {
+    if (_blockBusy.has(userId)) return;
     const ok = await confirmDialog({
       title: `Block ${who}?`,
       message: `${who} will no longer be able to interact with you, and their content will be hidden from your feed.`,
-      confirmLabel: "Block User", danger: true,
+      confirmLabel: "Block User", danger: true, successMessage: "User blocked",
+      onConfirm: async () => {              // in-modal spinner → success, errors shown inline
+        _blockBusy.add(userId);
+        try { await api("/api/community/block", { method: "POST", body: { user_id: userId } }); }
+        finally { _blockBusy.delete(userId); }
+      },
     });
-    if (!ok) return;
-    if (_blockBusy.has(userId)) return;
-    _blockBusy.add(userId);
-    toast("Blocking…");  // loading feedback
-    try {
-      await api("/api/community/block", { method: "POST", body: { user_id: userId } });
-      toast("User blocked successfully.");
-      if (typeof onDone === "function") onDone();   // close any open profile/dialog
+    if (ok) {
+      if (typeof onDone === "function") onDone();   // close any open profile view
       loadFeed();  // their posts/comments disappear immediately (server-enforced, survives refresh)
-    } catch (err) {
-      toast(err.message || "Couldn't block this user. Please try again.");
-    } finally { _blockBusy.delete(userId); }
+    }
   }
 
   // Open another member's profile (read-only) with Block / Report actions. Uses the
@@ -3159,24 +3217,26 @@
 
   // ---- admin moderation ----
   async function adminDeletePost(id, el) {
-    if (!(await confirmDialog({ title: "Delete this post?", message: "This removes it for everyone and can't be undone.", confirmLabel: "Delete" }))) return;
-    try {
-      await api(`/api/admin/community/post?post_id=${id}`, { method: "DELETE" });
-      el.style.transition = "opacity .2s, transform .2s"; el.style.opacity = "0"; el.style.transform = "scale(.97)";
-      setTimeout(() => el.remove(), 200);
-      toast("Post deleted.");
-    } catch (err) { toast(err.message || "Delete failed."); }
+    const ok = await confirmDialog({
+      title: "Delete this post?", message: "This removes it for everyone and can't be undone.",
+      confirmLabel: "Delete", danger: true, successMessage: "Post deleted",
+      onConfirm: async () => { await api(`/api/admin/community/post?post_id=${id}`, { method: "DELETE" }); },
+    });
+    if (!ok) return;
+    el.style.transition = "opacity .25s ease, transform .25s ease"; el.style.opacity = "0"; el.style.transform = "scale(.97)";
+    setTimeout(() => el.remove(), 250);
   }
   async function adminDeleteComment(cid, btn, postId, box) {
-    if (!(await confirmDialog({ title: "Delete this comment?", message: "This can't be undone.", confirmLabel: "Delete" }))) return;
-    try {
-      await api(`/api/admin/community/comment?comment_id=${cid}`, { method: "DELETE" });
-      const row = btn.closest(".comment"); if (row) row.remove();
-      // keep the post's comment count in sync
-      const span = document.querySelector(`[data-ct="${postId}"] span`);
-      if (span) span.textContent = Math.max(0, (+span.textContent || 1) - 1);
-      if (!box.querySelector(".comment")) renderComments(box, [], postId);
-    } catch (err) { toast(err.message || "Delete failed."); }
+    const ok = await confirmDialog({
+      title: "Delete this comment?", message: "This can't be undone.",
+      confirmLabel: "Delete", danger: true, successMessage: "Comment deleted",
+      onConfirm: async () => { await api(`/api/admin/community/comment?comment_id=${cid}`, { method: "DELETE" }); },
+    });
+    if (!ok) return;
+    const row = btn.closest(".comment"); if (row) row.remove();
+    const span = document.querySelector(`[data-ct="${postId}"] span`);  // keep the count in sync
+    if (span) span.textContent = Math.max(0, (+span.textContent || 1) - 1);
+    if (!box.querySelector(".comment")) renderComments(box, [], postId);
   }
 
   async function loadProfile() {
@@ -3246,20 +3306,19 @@
         const row = document.createElement("div"); row.className = "cp-blocked-row";
         row.innerHTML = `<div class="cav">${avatarInner(b)}</div><b>${esc(b.username)}</b>
           <button class="btn btn-ghost btn-sm" data-unblock="${b.user_id}">Unblock</button>`;
-        row.querySelector("[data-unblock]").addEventListener("click", async (e) => {
-          const btn = e.currentTarget;
+        row.querySelector("[data-unblock]").addEventListener("click", async () => {
           const ok = await confirmDialog({
             title: `Unblock ${b.username}?`,
             message: `${b.username}'s posts and comments will be visible to you again.`,
-            confirmLabel: "Unblock", danger: false,
+            confirmLabel: "Unblock", danger: false, successMessage: "Unblocked",
+            onConfirm: async () => { await api("/api/community/unblock", { method: "POST", body: { user_id: b.user_id } }); },
           });
           if (!ok) return;
-          btn.disabled = true;
-          try {
-            await api("/api/community/unblock", { method: "POST", body: { user_id: b.user_id } });
-            toast(`${b.username} unblocked.`); row.remove();
+          row.style.transition = "opacity .25s ease"; row.style.opacity = "0";
+          setTimeout(() => {
+            row.remove();
             if (!list.childElementCount) list.innerHTML = `<p class="muted" style="font-size:13px;padding:6px 2px">You haven't blocked anyone.</p>`;
-          } catch (err) { toast(err.message || "Couldn't unblock."); btn.disabled = false; }
+          }, 250);
         });
         list.appendChild(row);
       });
