@@ -1230,7 +1230,7 @@ a { color: inherit; text-decoration: none; }
 /* ===================== Community safety: report / block ===================== */
 .post-menu-btn { margin-left: 6px; background: none; border: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--ink-soft); opacity: .6; padding: 2px 8px; border-radius: 8px; transition: opacity .15s, background .15s; }
 .post-menu-btn:hover { opacity: 1; background: rgba(242,77,140,.1); }
-.content-menu { position: absolute; z-index: 3000; min-width: 190px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(58,41,55,.18); padding: 6px; display: flex; flex-direction: column; }
+.content-menu { position: fixed; z-index: 3000; min-width: 190px; max-width: 200px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(58,41,55,.18); padding: 6px; display: flex; flex-direction: column; }
 .content-menu button { text-align: left; background: none; border: none; cursor: pointer; font: inherit; font-size: 14px; color: var(--ink); padding: 9px 12px; border-radius: 8px; }
 .content-menu button:hover { background: rgba(242,77,140,.08); }
 .cmt-rpt { margin-left: auto; align-self: flex-start; background: none; border: none; cursor: pointer; font-size: 12px; opacity: .5; padding: 2px 6px; border-radius: 6px; transition: opacity .15s, background .15s; }
@@ -1270,3 +1270,10 @@ a { color: inherit; text-decoration: none; }
 .member-post p { margin: 0 0 6px; font-size: 14px; color: var(--ink); }
 .member-post img { width: 100%; border-radius: 8px; }
 .member-post-meta { font-size: 11px; color: var(--ink-soft); margin-top: 4px; }
+
+/* Confirm dialog (WKWebView-safe replacement for window.confirm) */
+.confirm-card { width: 100%; max-width: 360px; background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 20px 60px rgba(58,41,55,.3); }
+.confirm-card h3 { margin: 0 0 6px; font-size: 18px; color: var(--ink); }
+.confirm-card .report-sub { margin: 0 0 16px; }
+.btn.confirm-danger { background: var(--rose-deep); border-color: var(--rose-deep); color: #fff; }
+.btn.confirm-danger:hover { filter: brightness(0.95); }

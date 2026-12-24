@@ -2879,12 +2879,52 @@
     return el;
   }
 
+  // WKWebView-safe confirmation modal. window.confirm()/alert() are no-ops inside
+  // the iOS WebView (no JS-dialog delegate), which silently cancelled Block/Delete;
+  // this custom dialog always works and returns a Promise<boolean>.
+  function confirmDialog({ title, message, confirmLabel = "Confirm", danger = true }) {
+    return new Promise((resolve) => {
+      const ov = document.createElement("div"); ov.className = "report-ov";
+      ov.innerHTML = `<div class="confirm-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+          <h3>${esc(title)}</h3>
+          <p class="report-sub">${esc(message)}</p>
+          <div class="report-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm${danger ? " confirm-danger" : ""}" data-ok>${esc(confirmLabel)}</button>
+          </div>
+        </div>`;
+      document.body.appendChild(ov);
+      const done = (v) => { ov.remove(); resolve(v); };
+      ov.addEventListener("click", (e) => { if (e.target === ov) done(false); });
+      ov.querySelector("[data-cancel]").addEventListener("click", () => done(false));
+      ov.querySelector("[data-ok]").addEventListener("click", () => done(true));
+    });
+  }
+
   /* ---- report / block (community safety) ---- */
-  // A small popover anchored to the ⋯ button: Report content, Report user, Block user.
-  let _menuEl = null;
-  function closeContentMenu() { if (_menuEl) { _menuEl.remove(); _menuEl = null; document.removeEventListener("click", closeContentMenu); } }
-  function openContentMenu(anchor, ctx) {
+  // Popover anchored to the ⋯ button. Outside-close uses a document 'pointerdown'
+  // listener (NOT 'click' — in iOS WKWebView 'click' doesn't fire on empty/non-
+  // interactive areas, which left the menu stuck). It toggles on the same button,
+  // auto-closes when another post's menu opens, closes on scroll/resize, and is
+  // position:fixed so scrolling never leaves it floating in the wrong place.
+  let _menuEl = null, _menuAnchor = null;
+  function _onDocPointerDown(e) {
+    if (!_menuEl) return;
+    if (_menuEl.contains(e.target)) return;                       // inside menu → item handler acts
+    if (_menuAnchor && _menuAnchor.contains(e.target)) return;    // same ⋯ → let its click toggle
     closeContentMenu();
+  }
+  function closeContentMenu() {
+    if (_menuEl) { _menuEl.remove(); _menuEl = null; }
+    _menuAnchor = null;
+    document.removeEventListener("pointerdown", _onDocPointerDown, true);
+    window.removeEventListener("scroll", closeContentMenu, true);
+    window.removeEventListener("resize", closeContentMenu);
+  }
+  function openContentMenu(anchor, ctx) {
+    if (_menuAnchor === anchor) { closeContentMenu(); return; }   // tap same ⋯ again → close
+    closeContentMenu();                                           // opening another → close previous
+    _menuAnchor = anchor;
     const m = document.createElement("div");
     m.className = "content-menu";
     const who = ctx.username ? esc(ctx.username) : "this member";
@@ -2893,21 +2933,26 @@
       `<button data-act="report-content">🚩 ${label}</button>` +
       `<button data-act="report-user">🚩 Report ${who}</button>` +
       `<button data-act="block">🚫 Block ${who}</button>`;
-    document.body.appendChild(m);
+    document.body.appendChild(m); _menuEl = m;
+    // position:fixed → viewport coords (no scrollY); flip above the anchor near the bottom edge.
     const r = anchor.getBoundingClientRect();
-    m.style.top = `${Math.round(r.bottom + window.scrollY + 6)}px`;
-    m.style.left = `${Math.round(Math.min(r.left + window.scrollX, window.innerWidth - 220))}px`;
-    m.querySelector('[data-act="report-content"]').onclick = (e) => {
-      e.stopPropagation(); closeContentMenu();
+    m.style.left = `${Math.round(Math.max(8, Math.min(r.right - 200, window.innerWidth - 208)))}px`;
+    const below = r.bottom + 6;
+    m.style.top = (below + m.offsetHeight > window.innerHeight - 8)
+      ? `${Math.round(Math.max(8, r.top - m.offsetHeight - 6))}px`
+      : `${Math.round(below)}px`;
+    m.querySelector('[data-act="report-content"]').onclick = () => {
+      closeContentMenu();
       reportDialog({ content_type: ctx.type, content_id: ctx.id, reported_user_id: ctx.userId, who });
     };
-    m.querySelector('[data-act="report-user"]').onclick = (e) => {
-      e.stopPropagation(); closeContentMenu();
+    m.querySelector('[data-act="report-user"]').onclick = () => {
+      closeContentMenu();
       reportDialog({ content_type: "profile", reported_user_id: ctx.userId, who });
     };
-    m.querySelector('[data-act="block"]').onclick = (e) => { e.stopPropagation(); closeContentMenu(); confirmBlock(ctx.userId, who); };
-    // Close on any outside click (defer so this same click doesn't immediately close it).
-    setTimeout(() => document.addEventListener("click", closeContentMenu), 0);
+    m.querySelector('[data-act="block"]').onclick = () => { closeContentMenu(); confirmBlock(ctx.userId, who); };
+    document.addEventListener("pointerdown", _onDocPointerDown, true);
+    window.addEventListener("scroll", closeContentMenu, true);
+    window.addEventListener("resize", closeContentMenu);
   }
 
   const REPORT_REASONS = [
@@ -2958,14 +3003,25 @@
     });
   }
 
+  const _blockBusy = new Set();  // prevents duplicate block requests for the same user
   async function confirmBlock(userId, who, onDone) {
-    if (!confirm(`Block ${who}? They won't be able to see or interact with you, and you won't see their posts or comments. You can unblock them anytime from your profile.`)) return;
+    const ok = await confirmDialog({
+      title: `Block ${who}?`,
+      message: `${who} will no longer be able to interact with you, and their content will be hidden from your feed.`,
+      confirmLabel: "Block User", danger: true,
+    });
+    if (!ok) return;
+    if (_blockBusy.has(userId)) return;
+    _blockBusy.add(userId);
+    toast("Blocking…");  // loading feedback
     try {
       await api("/api/community/block", { method: "POST", body: { user_id: userId } });
-      toast(`${who} blocked.`);
-      if (typeof onDone === "function") onDone();
-      loadFeed();  // their content disappears immediately (server-enforced)
-    } catch (err) { toast(err.message || "Couldn't block this user."); }
+      toast("User blocked successfully.");
+      if (typeof onDone === "function") onDone();   // close any open profile/dialog
+      loadFeed();  // their posts/comments disappear immediately (server-enforced, survives refresh)
+    } catch (err) {
+      toast(err.message || "Couldn't block this user. Please try again.");
+    } finally { _blockBusy.delete(userId); }
   }
 
   // Open another member's profile (read-only) with Block / Report actions. Uses the
@@ -3103,7 +3159,7 @@
 
   // ---- admin moderation ----
   async function adminDeletePost(id, el) {
-    if (!confirm("Delete this post for everyone? This cannot be undone.")) return;
+    if (!(await confirmDialog({ title: "Delete this post?", message: "This removes it for everyone and can't be undone.", confirmLabel: "Delete" }))) return;
     try {
       await api(`/api/admin/community/post?post_id=${id}`, { method: "DELETE" });
       el.style.transition = "opacity .2s, transform .2s"; el.style.opacity = "0"; el.style.transform = "scale(.97)";
@@ -3112,7 +3168,7 @@
     } catch (err) { toast(err.message || "Delete failed."); }
   }
   async function adminDeleteComment(cid, btn, postId, box) {
-    if (!confirm("Delete this comment? This cannot be undone.")) return;
+    if (!(await confirmDialog({ title: "Delete this comment?", message: "This can't be undone.", confirmLabel: "Delete" }))) return;
     try {
       await api(`/api/admin/community/comment?comment_id=${cid}`, { method: "DELETE" });
       const row = btn.closest(".comment"); if (row) row.remove();
@@ -3191,10 +3247,17 @@
         row.innerHTML = `<div class="cav">${avatarInner(b)}</div><b>${esc(b.username)}</b>
           <button class="btn btn-ghost btn-sm" data-unblock="${b.user_id}">Unblock</button>`;
         row.querySelector("[data-unblock]").addEventListener("click", async (e) => {
-          const btn = e.currentTarget; btn.disabled = true;
+          const btn = e.currentTarget;
+          const ok = await confirmDialog({
+            title: `Unblock ${b.username}?`,
+            message: `${b.username}'s posts and comments will be visible to you again.`,
+            confirmLabel: "Unblock", danger: false,
+          });
+          if (!ok) return;
+          btn.disabled = true;
           try {
             await api("/api/community/unblock", { method: "POST", body: { user_id: b.user_id } });
-            toast(`${esc(b.username)} unblocked.`); row.remove();
+            toast(`${b.username} unblocked.`); row.remove();
             if (!list.childElementCount) list.innerHTML = `<p class="muted" style="font-size:13px;padding:6px 2px">You haven't blocked anyone.</p>`;
           } catch (err) { toast(err.message || "Couldn't unblock."); btn.disabled = false; }
         });
