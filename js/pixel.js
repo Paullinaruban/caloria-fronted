@@ -13,6 +13,22 @@
  * ==================================================================== */
 (function () {
   "use strict";
+
+  // ---- Option B: NEVER run the Meta Pixel inside the native iOS app (WKWebView) ----
+  // The native shell registers a 'caloriaReady' WKScriptMessageHandler on the web view
+  // config before the page loads, so window.webkit.messageHandlers.caloriaReady exists
+  // in the app but NOT in mobile Safari or any desktop/mobile browser. This is a
+  // reliable, load-time native-app signal. In the app we install no-op stubs (so app.js
+  // / winter.js callers stay safe) and return BEFORE the loader runs — so fbevents.js is
+  // never fetched from connect.facebook.net and no www.facebook.com beacons ever fire.
+  // On the website this guard is false and the Pixel works exactly as before.
+  var isNativeApp = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.caloriaReady);
+  if (isNativeApp) {
+    var noop = function () {};
+    window.CaloriaPixel = { viewContent: noop, initiateCheckout: noop, purchase: noop, track: noop };
+    return;  // no fbq, no connect.facebook.net, no Meta requests inside the app
+  }
+
   var PIXEL_ID = "1089413896799147";
 
   // Standard Meta Pixel base loader (verbatim from Events Manager; ID injected above).
