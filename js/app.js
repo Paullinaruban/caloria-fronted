@@ -3104,8 +3104,8 @@
       const p = d.profile || {};
       const actions = isSelf ? "" :
         `<div class="member-actions">
-           <button class="btn btn-ghost btn-sm" data-report>🚩 Report</button>
-           <button class="btn btn-ghost btn-sm member-block" data-block>🚫 Block</button>
+           <button class="btn btn-ghost btn-sm" data-report><span class="mod-bic">${ICON.flag}</span>Report</button>
+           <button class="btn btn-ghost btn-sm member-block" data-block><span class="mod-bic">${ICON.block}</span>Block</button>
          </div>`;
       const posts = (d.posts || []).slice(0, 6).map((po) => `
         <div class="member-post">
@@ -3193,7 +3193,7 @@
       <div class="comment" data-comment="${c.id}">
         <div class="cav">${avatarInner(c)}</div>
         <div class="comment-body"><b>${esc(c.username)}</b>${esc(c.text)}</div>
-        ${canRpt ? `<button class="cmt-rpt" data-rptc="${c.id}" data-rptu="${c.user_id}" data-rptn="${esc(c.username)}" title="Report comment" aria-label="Report comment">🚩</button>` : ""}
+        ${canRpt ? `<button class="cmt-rpt" data-rptc="${c.id}" data-rptu="${c.user_id}" data-rptn="${esc(c.username)}" title="Report comment" aria-label="Report comment">${ICON.flag}</button>` : ""}
         ${canDel ? `<button class="cmt-del" data-delc="${c.id}" title="Delete comment (admin)" aria-label="Delete comment">✕</button>` : ""}
       </div>`; }).join("");
     if (canDel) box.querySelectorAll("[data-delc]").forEach((b) =>
@@ -3263,7 +3263,7 @@
           </div>
         </div>
         <div class="cprofile-blocked" id="cpBlockedWrap">
-          <button class="btn btn-ghost btn-sm" id="cpBlockedToggle" type="button" aria-expanded="false">🚫 Blocked members</button>
+          <button class="btn btn-ghost btn-sm" id="cpBlockedToggle" type="button" aria-expanded="false"><span class="mod-bic">${ICON.block}</span>Blocked members</button>
           <div class="cp-blocked-list hidden" id="cpBlockedList"></div>
         </div>
         <div class="feed-list" id="cpPosts"></div>`;
