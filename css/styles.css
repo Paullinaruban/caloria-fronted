@@ -1446,3 +1446,5 @@ input::placeholder, textarea::placeholder { color: var(--ink-soft); opacity: .8;
 .tab:active { transform: scale(.92); }
 .tab span { transition: transform .18s cubic-bezier(.22,1,.36,1); }
 .tab.active span { transform: translateY(-1px) scale(1.08); }
+.cselect-opt-dis { opacity: .5; cursor: default; }
+.cselect-opt-dis:hover, .cselect-opt-dis:active { background: none; }

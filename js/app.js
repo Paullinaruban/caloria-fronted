@@ -253,6 +253,7 @@
     $("#app").classList.toggle("onboarding", name === "onboard");
     $$(".view").forEach((v) => v.classList.toggle("active", v.dataset.view === name));
     $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === name));
+    try { enhanceSelects(); } catch (e) { /* non-fatal: upgrade any native <select> on this view */ }
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (name === "dashboard") loadDashboard();
     if (name === "journey") loadJourney();
@@ -1055,6 +1056,7 @@
           </select>
         </div>
         <p class="ob-validation hidden" id="obValidation">You must be at least ${AGE_MIN} to use Caloria.</p>`;
+      try { enhanceSelect($("#obYear")); } catch (e) { /* non-fatal */ }
       $("#obYear").addEventListener("change", (e) => {
         const y = parseInt(e.target.value, 10);
         obAns.birth_year = isNaN(y) ? null : y;
@@ -2317,14 +2319,19 @@
       menu.setAttribute("role", "listbox");
       Array.from(sel.options).forEach((o, i) => {
         const it = document.createElement("button");
-        it.type = "button"; it.className = "cselect-opt" + (i === sel.selectedIndex ? " sel" : "");
+        it.type = "button";
+        it.className = "cselect-opt" + (i === sel.selectedIndex ? " sel" : "") + (o.disabled ? " cselect-opt-dis" : "");
         it.setAttribute("role", "option");
         it.innerHTML = `<span>${esc(o.textContent)}</span><span class="cselect-tick">${_CSEL_TICK}</span>`;
-        it.addEventListener("click", () => {
-          sel.selectedIndex = i;
-          sel.dispatchEvent(new Event("change", { bubbles: true }));
-          sync(); close();
-        });
+        if (o.disabled) {
+          it.disabled = true;  // placeholder (e.g. "Select your year") — not pickable
+        } else {
+          it.addEventListener("click", () => {
+            sel.selectedIndex = i;
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+            sync(); close();
+          });
+        }
         menu.appendChild(it);
       });
       document.body.appendChild(menu);
@@ -2345,7 +2352,9 @@
     sel.addEventListener("change", sync);
   }
   function enhanceSelects(root) {
-    (root || document).querySelectorAll(".wc-grid select, .field select").forEach(enhanceSelect);
+    // Every native <select> app-wide becomes the custom dropdown — EXCEPT the
+    // hidden/legacy currency chooser (.cur-select), which isn't shown to users.
+    (root || document).querySelectorAll("select:not(.cur-select)").forEach(enhanceSelect);
   }
 
   async function loadWorkout() {
