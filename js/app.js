@@ -2280,7 +2280,76 @@
   }
 
   // Load the user's ONE active workout (if any) + completed history when the view opens.
+  // ---- Custom dropdown: replaces the native <select> popup (which opens iOS's
+  // oversized system picker) with a premium in-page menu, while keeping the real
+  // <select> as the hidden source of truth so all existing logic (reading .value)
+  // and options keep working. Accessible + iOS-safe (pointerdown close).
+  const _CSEL_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+  const _CSEL_TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>';
+  function enhanceSelect(sel) {
+    if (!sel || sel.dataset.csel === "1") return;
+    sel.dataset.csel = "1";
+    const wrap = document.createElement("div"); wrap.className = "cselect";
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);  // keep the native select (visually hidden) as value source
+    const trigger = document.createElement("button");
+    trigger.type = "button"; trigger.className = "cselect-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.innerHTML = `<span class="cselect-label"></span><span class="cselect-chev">${_CSEL_CHEV}</span>`;
+    wrap.appendChild(trigger);
+    const label = trigger.querySelector(".cselect-label");
+    const sync = () => { const o = sel.options[sel.selectedIndex]; label.textContent = o ? o.textContent : ""; };
+    sync();
+    let menu = null;
+    function close() {
+      if (!menu) return;
+      const m = menu; menu = null;
+      m.classList.remove("open"); trigger.classList.remove("cselect-open");
+      document.removeEventListener("pointerdown", onDoc, true);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      setTimeout(() => m.remove(), 200);
+    }
+    function onDoc(e) { if (menu && !menu.contains(e.target) && !trigger.contains(e.target)) close(); }
+    function open() {
+      if (menu) { close(); return; }
+      menu = document.createElement("div"); menu.className = "cselect-menu";
+      menu.setAttribute("role", "listbox");
+      Array.from(sel.options).forEach((o, i) => {
+        const it = document.createElement("button");
+        it.type = "button"; it.className = "cselect-opt" + (i === sel.selectedIndex ? " sel" : "");
+        it.setAttribute("role", "option");
+        it.innerHTML = `<span>${esc(o.textContent)}</span><span class="cselect-tick">${_CSEL_TICK}</span>`;
+        it.addEventListener("click", () => {
+          sel.selectedIndex = i;
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+          sync(); close();
+        });
+        menu.appendChild(it);
+      });
+      document.body.appendChild(menu);
+      const r = trigger.getBoundingClientRect();
+      menu.style.left = `${Math.round(r.left)}px`;
+      menu.style.width = `${Math.round(r.width)}px`;
+      const below = r.bottom + 6;
+      menu.style.top = (below + menu.offsetHeight > window.innerHeight - 12)
+        ? `${Math.round(Math.max(8, r.top - menu.offsetHeight - 6))}px`
+        : `${Math.round(below)}px`;
+      requestAnimationFrame(() => menu.classList.add("open"));
+      trigger.classList.add("cselect-open");
+      document.addEventListener("pointerdown", onDoc, true);
+      window.addEventListener("scroll", close, true);
+      window.addEventListener("resize", close);
+    }
+    trigger.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); open(); });
+    sel.addEventListener("change", sync);
+  }
+  function enhanceSelects(root) {
+    (root || document).querySelectorAll(".wc-grid select, .field select").forEach(enhanceSelect);
+  }
+
   async function loadWorkout() {
+    try { enhanceSelects(); } catch (e) { /* non-fatal */ }
     try {
       const [act, hist] = await Promise.all([
         api("/api/workout/active"),
