@@ -1328,3 +1328,71 @@ a { color: inherit; text-decoration: none; }
 .cmt-rpt { color: var(--ink-soft); }
 .cmt-rpt svg { width: 14px; height: 14px; display: block; }
 .cmt-rpt:active { transform: scale(.88); }
+
+/* ======================================================================
+   PREMIUM CONTROL SYSTEM (app-wide) — shared refinement of the controls
+   every web screen renders (buttons, selects, inputs, segmented toggles).
+   Appended last so it refines the shared design system in one place.
+   ====================================================================== */
+
+/* --- Dropdowns: remove the raw browser <select> chrome everywhere → a
+   custom chevron + soft depth, so no screen shows a default web dropdown. --- */
+select,
+.field select,
+.wc-grid .field select,
+.ob-year select {
+  -webkit-appearance: none; appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23f24d8c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>");
+  background-repeat: no-repeat; background-position: right 15px center; background-size: 14px;
+  padding-right: 42px;
+}
+.field select {
+  background-color: #fff;
+  border: none;
+  box-shadow: inset 0 0 0 1.5px var(--line), 0 4px 14px rgba(242,77,140,.07);
+  border-radius: var(--r-sm);
+  font-weight: 600; color: var(--ink);
+  transition: box-shadow .18s ease, transform .12s ease;
+}
+.field select:focus { box-shadow: inset 0 0 0 2px var(--rose), 0 6px 18px rgba(242,77,140,.12); }
+.field select:active { transform: scale(.995); }
+
+/* --- Inputs & textareas: one premium field language (soft depth, clear focus ring). --- */
+.field input,
+.wc-grid .field input,
+.ob-email input,
+.composer textarea,
+.comment-add input {
+  transition: box-shadow .18s ease, border-color .18s ease;
+}
+.field input { box-shadow: inset 0 0 0 1.5px var(--line), 0 4px 14px rgba(242,77,140,.06); border: none; }
+.field input:focus { box-shadow: inset 0 0 0 2px var(--rose), 0 6px 18px rgba(242,77,140,.12); }
+input::placeholder, textarea::placeholder { color: var(--ink-soft); opacity: .8; }
+
+/* --- Buttons: keep the brand, add tactile depth + states (press/disabled/loading). --- */
+.btn { letter-spacing: .005em; -webkit-tap-highlight-color: transparent; transition: transform .12s ease, box-shadow .18s ease, background .18s ease, filter .15s ease; }
+.btn-primary { box-shadow: 0 8px 22px rgba(242,77,140,.26); }
+.btn-primary:hover { box-shadow: 0 12px 30px rgba(242,77,140,.32); }
+.btn-primary:active { transform: scale(.97); box-shadow: 0 4px 12px rgba(242,77,140,.22); }
+.btn-ghost { box-shadow: inset 0 0 0 1.5px var(--blush); }
+.btn-ghost:active { transform: scale(.97); background: var(--pink-50); }
+.btn:disabled, .btn[disabled] { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+.btn .btn-spin { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.5); border-top-color: #fff; border-radius: 50%; animation: mod-spin .6s linear infinite; }
+
+/* --- Segmented toggles (plan/interval/unit selectors): a single pill track
+   with an elegant selected state instead of loose web buttons. --- */
+.bt-toggle, .paywall-toggle, .ob-unit {
+  background: rgba(242,77,140,.06);
+  border-radius: 100px;
+  padding: 4px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.bt-opt { transition: color .18s ease, background .25s cubic-bezier(.22,1,.36,1), box-shadow .18s ease, transform .1s ease; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.bt-opt:not(.active):hover { color: var(--ink); }
+.bt-opt:active { transform: scale(.97); }
+.bt-opt.active { box-shadow: 0 6px 16px rgba(242,77,140,.28); }
+.ob-unit-opt.active { background: var(--grad-rose); color: #fff; box-shadow: 0 4px 12px rgba(242,77,140,.25); }
+
+/* --- Selection cards (goal/diet/options): refined selected + press feedback. --- */
+.goal-card, .goal-opt .goal-card { transition: box-shadow .18s ease, transform .12s ease, background .18s ease; }
+.goal-opt:active .goal-card { transform: scale(.985); }
