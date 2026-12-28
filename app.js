@@ -39,6 +39,27 @@
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2600);
   }
 
+  /* ============ native shell bridge (iOS app only) ============ */
+  // Inside the native app (window.__caloriaNative === true), uploads are routed
+  // through the native branded picker instead of the iOS system file menu.
+  // request() asks native to open the picker; receive() is called by native with
+  // the chosen image as a base64 data URL, which flows into the SAME upload API as
+  // the web file-input path. In a browser __caloriaNative is undefined, so the
+  // normal <input type=file> flow is used and nothing here changes.
+  window.caloriaNative = window.caloriaNative || {
+    request(target) {
+      try { window.webkit.messageHandlers.caloriaPicker.postMessage({ target: target }); } catch (e) {}
+    },
+    receive(target, dataUrl) {
+      if (!dataUrl) return;
+      if (target === "club-avatar") {
+        api("/api/community/profile", { method: "POST", body: { avatar_img: dataUrl } })
+          .then(() => { toast("Profile picture updated 💗"); loadProfile(); })
+          .catch((err) => toast(err.message));
+      }
+    }
+  };
+
   /* ===================== boot ===================== */
   async function boot() {
     try {
@@ -2279,6 +2300,19 @@
         });
         e.target.value = "";
       });
+      // Native app only: route "Edit profile picture" through the branded native
+      // picker instead of the iOS system file menu. In a browser this block is
+      // skipped and the <label for="cpPic"> opens the normal file input as before.
+      if (window.__caloriaNative) {
+        const lbl = host.querySelector('label[for="cpPic"]');
+        if (lbl) {
+          lbl.removeAttribute("for");
+          lbl.addEventListener("click", (e) => {
+            e.preventDefault();
+            window.caloriaNative.request("club-avatar");
+          });
+        }
+      }
       $("#cpSave").addEventListener("click", async () => {
         try { await api("/api/community/profile", { method: "POST", body: { username: $("#cpUser").value, bio: $("#cpBio").value } }); toast("Profile updated 💗"); loadProfile(); }
         catch (err) { toast(err.message); }
