@@ -1383,6 +1383,9 @@
       scanError(err.message || `Couldn't reach the AI backend at ${API}.`);
     }
   }
+  // Native app hook: the custom iOS camera/gallery hands back a base64 data URL and
+  // runs the SAME analysis pipeline (no change to AI, macros, or USDA integration).
+  window.caloriaScanAnalyze = analyze;
   function scanError(msg, upgrade) {
     $("#errorText").textContent = msg;
     $("#errorTitle").textContent = upgrade ? "Subscription required" : "Couldn't analyse that";
